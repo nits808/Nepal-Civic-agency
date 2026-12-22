@@ -1,4 +1,4 @@
-import { getTursoClient } from './lib/turso.js';
+import { getTursoClient } from './_lib/turso.js';
 import { computeSentimentReport } from '../backend/sentiment.js';
 
 export default async function handler(req, res) {

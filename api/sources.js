@@ -1,5 +1,5 @@
-import { getTursoClient } from './lib/turso.js';
-import { safeFetch } from './lib/safeFetch.js';
+import { getTursoClient } from './_lib/turso.js';
+import { safeFetch } from './_lib/safeFetch.js';
 import crypto from 'crypto';
 
 function isAdminAuthorized(req) {

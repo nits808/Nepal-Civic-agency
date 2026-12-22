@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import { probeAllStations } from '../api/lib/radioProbe.js';
-import { safeFetch } from '../api/lib/safeFetch.js';
+import { probeAllStations } from '../api/_lib/radioProbe.js';
+import { safeFetch } from '../api/_lib/safeFetch.js';
 
 const RADIO_CACHE_MS = 5 * 60 * 1000;
 let radioStatusCache = { ts: 0, payload: null };

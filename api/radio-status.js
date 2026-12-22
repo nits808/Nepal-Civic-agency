@@ -1,4 +1,4 @@
-import { probeAllStations } from './lib/radioProbe.js';
+import { probeAllStations } from './_lib/radioProbe.js';
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');

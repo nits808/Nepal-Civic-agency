@@ -132,7 +132,8 @@ export function ProjectsPage({ articles = [] }) {
       <div className="page-title">🏗️ Nepal National Projects Tracker</div>
       <div style={{ fontSize:'0.72rem', color:'var(--text-3)', marginTop:4, display:'flex', alignItems:'center', gap:10, flexWrap:'wrap' }}>
         <span>
-          Sources: {PROJECT_SOURCE_REGISTRY.length} | Live sync: {sourcesUsed.length || 0} |{' '}
+          Sources: {PROJECT_SOURCE_REGISTRY.length} | Live sync: {sourcesUsed.length || 0}
+          {sourcesUsed.length > 0 ? ` (${sourcesUsed.join(', ')})` : ''} |{' '}
           {loadingProjects
             ? 'syncing now...'
             : lastSync
@@ -245,9 +246,10 @@ export function ProjectsPage({ articles = [] }) {
       {/* Projects grid */}
       <div className="projects-grid">
         {filtered.map(proj => {
-          const sm     = STATUS_META[proj.status];
+          const sm     = STATUS_META[proj.status] || STATUS_META.ongoing;
           const isOpen = selected === proj.id;
           const timeline = Array.isArray(proj.timeline) ? proj.timeline : [];
+          const relatedNews = matchProjectArticles(proj, articles);
 
           return (
             <div key={proj.id} className="card"
@@ -274,6 +276,20 @@ export function ProjectsPage({ articles = [] }) {
                         background:'linear-gradient(90deg, #DC143C15, #1a6aff15)', color:'#DC143C', 
                         borderRadius:6, border:'1px solid #DC143C40' }}>
                         🇳🇵 National Pride
+                      </span>
+                    )}
+                    {relatedNews.length > 0 && (
+                      <span style={{ fontSize:'0.62rem', fontWeight:700, padding:'2px 6px',
+                        background:'rgba(16,185,129,0.12)', color:'#10b981',
+                        borderRadius:6, border:'1px solid rgba(16,185,129,0.35)' }}>
+                        📰 {relatedNews.length} live {relatedNews.length === 1 ? 'update' : 'updates'}
+                      </span>
+                    )}
+                    {proj.source === 'World Bank Projects API' && (
+                      <span style={{ fontSize:'0.62rem', fontWeight:700, padding:'2px 6px',
+                        background:'rgba(59,130,246,0.12)', color:'#3b82f6',
+                        borderRadius:6, border:'1px solid rgba(59,130,246,0.35)' }}>
+                        ● Live WB
                       </span>
                     )}
                   </div>
@@ -325,8 +341,18 @@ export function ProjectsPage({ articles = [] }) {
                     {proj.description}
                   </div>
                   {proj.source && (
-                    <div style={{ fontSize:'0.68rem', color:'var(--text-4)', marginBottom:8 }}>
+                    <div style={{ fontSize:'0.68rem', color:'var(--text-3)', marginBottom:8 }}>
                       Source: {proj.source}
+                      {proj.url && (
+                        <>
+                          {' '}·{' '}
+                          <a href={proj.url} target="_blank" rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            style={{ color:'#3b82f6', textDecoration:'none', fontWeight:600 }}>
+                            Official page ↗
+                          </a>
+                        </>
+                      )}
                     </div>
                   )}
                   <div style={{
@@ -352,29 +378,25 @@ export function ProjectsPage({ articles = [] }) {
                         )}
                     </div>
                   </div>
-                  {(() => {
-                    const related = matchProjectArticles(proj, articles);
-                    if (!related.length) return null;
-                    return (
-                      <div style={{ marginTop: 10, paddingTop: 8, borderTop: '1px dashed var(--border)' }}>
-                        <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-2)', marginBottom: 4 }}>
-                          📰 Live Related Coverage ({related.length})
-                        </div>
-                        {related.map((a) => (
-                          <a
-                            key={a.id}
-                            href={a.link || '#'}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={(e) => e.stopPropagation()}
-                            style={{ display: 'block', fontSize: '0.72rem', color: '#3b82f6', marginBottom: 3, textDecoration: 'none' }}
-                          >
-                            {a.title} <span style={{ color: 'var(--text-3)' }}>· {a.source}</span>
-                          </a>
-                        ))}
+                  {relatedNews.length > 0 && (
+                    <div style={{ marginTop: 10, paddingTop: 8, borderTop: '1px dashed var(--border)' }}>
+                      <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-2)', marginBottom: 4 }}>
+                        📰 Live Related Coverage ({relatedNews.length})
                       </div>
-                    );
-                  })()}
+                      {relatedNews.map((a) => (
+                        <a
+                          key={a.id}
+                          href={a.link || '#'}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          style={{ display: 'block', fontSize: '0.72rem', color: '#3b82f6', marginBottom: 3, textDecoration: 'none' }}
+                        >
+                          {a.title} <span style={{ color: 'var(--text-3)' }}>· {a.source}</span>
+                        </a>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 

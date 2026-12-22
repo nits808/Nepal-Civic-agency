@@ -1,8 +1,8 @@
 import crypto from 'crypto';
 import { RSS_FEEDS } from '../frontend/src/config/feeds.js';
 import { normalizeProvinceName } from '../frontend/src/config/geography.js';
-import { getTursoClient } from './lib/turso.js';
-import { safeFetch } from './lib/safeFetch.js';
+import { getTursoClient } from './_lib/turso.js';
+import { safeFetch } from './_lib/safeFetch.js';
 
 const KEYWORDS = {
   disaster:       ['flood','earthquake','landslide','disaster','fire','rescue','casualty','avalanche','storm','मृत्यु','बाढी','पहिरो','भूकम्प'],

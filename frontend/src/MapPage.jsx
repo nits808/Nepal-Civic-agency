@@ -14,7 +14,7 @@ import {
   NEPAL_PROVINCE_PATHS,
   NEPAL_PROVINCE_CENTROIDS,
 } from './nepalMapPaths.js';
-import { NEPAL_DISTRICT_PATHS } from './nepalDistrictPaths.js';
+import { NEPAL_DISTRICT_PATHS, NEPAL_DISTRICT_CENTROIDS } from './nepalDistrictPaths.js';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 
@@ -394,8 +394,8 @@ export function MapPage({ articles }) {
                   );
                 })}
 
-                {/* ── District choropleth layer ── */}
-                {svgMode === 'district' && Object.entries(NEPAL_DISTRICT_PATHS).map(([dist, points]) => {
+                {/* ── District choropleth layer (real 77-district borders) ── */}
+                {svgMode === 'district' && Object.entries(NEPAL_DISTRICT_PATHS).map(([dist, pathD]) => {
                   const s      = distStats[dist] || { total:0, topCategory:null };
                   const prov   = DIST_PROVINCE[dist] || 'Bagmati';
                   const pColor = PROV_COLOR[prov] || '#64748b';
@@ -403,73 +403,64 @@ export function MapPage({ articles }) {
                   const isSel  = selected?.name === dist;
                   const isHov  = hovered === dist;
                   const domColor = CAT_COLORS[s.topCategory] || pColor;
+                  const centroid = NEPAL_DISTRICT_CENTROIDS[dist] || { x: 410, y: 160 };
 
-                  const alpha = s.total === 0 ? 0.06
+                  const alpha = s.total === 0 ? 0.08
                     : viewMode === 'dominant'
-                    ? 0.25 + t * 0.65
-                    : 0.18 + t * 0.72;
+                    ? 0.28 + t * 0.62
+                    : 0.20 + t * 0.70;
 
                   const fillCol = viewMode === 'dominant'
                     ? withAlpha(domColor, alpha)
                     : withAlpha(pColor, alpha);
 
                   const fill   = isSel ? pColor + 'dd' : isHov ? pColor + 'bb' : fillCol;
-                  const stroke = isSel||isHov ? pColor : s.total > 0 ? withAlpha(pColor, 0.55) : 'rgba(100,116,139,0.2)';
-                  const sw     = isSel ? 2 : isHov ? 1.4 : 0.6;
+                  const stroke = isSel||isHov ? pColor : s.total > 0 ? withAlpha(pColor, 0.7) : 'rgba(100,116,139,0.32)';
+                  const sw     = isSel ? 1.8 : isHov ? 1.3 : 0.55;
 
                   return (
-                    <g key={dist} style={{ cursor: s.total > 0 ? 'pointer' : 'default' }}
+                    <g key={dist} style={{ cursor: 'pointer' }}
                       onClick={() => {
-                        if (s.total === 0) return;
                         setSelected(prev => prev?.name===dist&&prev.type==='district' ? null
                           : { type:'district', name:dist, color:pColor, prov });
                         setCatFilter('all');
                       }}
-                      onMouseEnter={() => s.total > 0 && setHovered(dist)}
+                      onMouseEnter={() => setHovered(dist)}
                       onMouseLeave={() => setHovered(null)}>
-                      <polygon
-                        points={points}
+                      <path
+                        d={pathD}
                         fill={fill}
                         stroke={stroke}
                         strokeWidth={sw}
                         filter={isSel ? 'url(#provglow)' : undefined}
                         style={{ transition:'fill 0.2s, stroke-width 0.2s' }}
                       />
-                      {/* District label — only show for active + hovered/selected */}
-                      {(isSel || isHov) && (() => {
-                        const pts2 = points.split(' ').map(p => p.split(',').map(Number));
-                        const cx = pts2.reduce((a,p)=>a+p[0],0)/pts2.length;
-                        const cy = pts2.reduce((a,p)=>a+p[1],0)/pts2.length;
-                        return (
-                          <>
-                            <text x={cx} y={cy-2} textAnchor="middle"
-                              fill={pColor} fontSize="6" fontFamily="Inter,sans-serif" fontWeight="800"
-                              style={{ pointerEvents:'none' }}>
-                              {dist.length > 10 ? dist.slice(0,9)+'…' : dist}
-                            </text>
-                            {s.total > 0 && (
-                              <text x={cx} y={cy+7} textAnchor="middle"
-                                fill={pColor} fontSize="5.5" fontFamily="Inter,sans-serif" fontWeight="700"
-                                style={{ pointerEvents:'none' }}>
-                                {s.total}
-                              </text>
-                            )}
-                          </>
-                        );
-                      })()}
-                      {/* Count badge for active districts */}
-                      {s.total >= 3 && !isHov && !isSel && (() => {
-                        const pts2 = points.split(' ').map(p => p.split(',').map(Number));
-                        const cx = pts2.reduce((a,p)=>a+p[0],0)/pts2.length;
-                        const cy = pts2.reduce((a,p)=>a+p[1],0)/pts2.length;
-                        return (
-                          <text x={cx} y={cy+2} textAnchor="middle"
-                            fill="white" fontSize="5.5" fontFamily="Inter,sans-serif" fontWeight="900"
-                            style={{ pointerEvents:'none', textShadow:'0 1px 2px rgba(0,0,0,0.5)' }}>
+                      {/* District label — shown on hover/select */}
+                      {(isSel || isHov) && (
+                        <>
+                          <text x={centroid.x} y={centroid.y-2} textAnchor="middle"
+                            fill="#0f172a" stroke="#fff" strokeWidth="2.5" paintOrder="stroke"
+                            fontSize="6.5" fontFamily="Inter,sans-serif" fontWeight="800"
+                            style={{ pointerEvents:'none' }}>
+                            {dist.length > 12 ? dist.slice(0,11)+'…' : dist}
+                          </text>
+                          <text x={centroid.x} y={centroid.y+6} textAnchor="middle"
+                            fill={pColor} stroke="#fff" strokeWidth="2" paintOrder="stroke"
+                            fontSize="5.5" fontFamily="Inter,sans-serif" fontWeight="700"
+                            style={{ pointerEvents:'none' }}>
                             {s.total}
                           </text>
-                        );
-                      })()}
+                        </>
+                      )}
+                      {/* Count badge for active districts */}
+                      {s.total >= 3 && !isHov && !isSel && (
+                        <text x={centroid.x} y={centroid.y+2} textAnchor="middle"
+                          fill="#fff" stroke="rgba(15,23,42,0.55)" strokeWidth="1.5" paintOrder="stroke"
+                          fontSize="5.5" fontFamily="Inter,sans-serif" fontWeight="900"
+                          style={{ pointerEvents:'none' }}>
+                          {s.total}
+                        </text>
+                      )}
                     </g>
                   );
                 })}

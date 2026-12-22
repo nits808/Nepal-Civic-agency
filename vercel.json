@@ -10,7 +10,6 @@
   ],
   "rewrites": [
     { "source": "/api/articles/lookup", "destination": "/api/articles-lookup" },
-    { "source": "/api/(.*)", "destination": "/api/not-found" },
-    { "source": "/(.*)", "destination": "/index.html" }
+    { "source": "/((?!api/).*)", "destination": "/index.html" }
   ]
 }

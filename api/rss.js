@@ -1,4 +1,4 @@
-import { safeFetch } from './lib/safeFetch.js';
+import { safeFetch } from './_lib/safeFetch.js';
 
 const ALLOWED_RSS_CT = /(xml|rss|atom|json|text\/plain)/i;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;

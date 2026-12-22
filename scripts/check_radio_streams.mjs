@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { probeAllStations } from '../api/lib/radioProbe.js';
+import { probeAllStations } from '../api/_lib/radioProbe.js';
 
 const jsonMode = process.argv.includes('--json');
 

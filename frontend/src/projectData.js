@@ -1,22 +1,15 @@
 
-const CKAN_PORTALS = [
-  {
-    id: 'opendatanepal',
-    name: 'Open Data Nepal',
-    base: 'https://opendatanepal.com/api/3/action',
-    kind: 'ckan',
-    coverage: 'National',
-  },
-];
+const WORLD_BANK_PROJECTS_URL =
+  'https://search.worldbank.org/api/v2/projects?format=json&countrycode_exact=NP&rows=25&os=0&sort=boardapprovaldate&order=desc';
 
 export const PROJECT_SOURCE_REGISTRY = [
   {
-    id: 'opendatanepal-ckan',
-    name: 'Open Data Nepal (CKAN)',
+    id: 'worldbank-nepal',
+    name: 'World Bank Projects API',
     type: 'open-data',
-    url: 'https://opendatanepal.com',
+    url: 'https://projects.worldbank.org/en/projects-operations/projects-list?countrycode_exact=NP',
     coverage: 'National',
-    note: 'Primary open data catalog (CKAN).',
+    note: 'Live official World Bank Nepal projects feed (proxied via /api/rss).',
   },
   {
     id: 'ppmo-ocp',
@@ -36,24 +29,7 @@ export const PROJECT_SOURCE_REGISTRY = [
   },
 ];
 
-const CKAN_SEARCH_TERMS = [
-  'project',
-  'procurement',
-  'hydropower',
-  'road',
-  'airport',
-  'irrigation',
-  'municipality',
-  'rural municipality',
-];
-
-const MAX_DATASETS = 6;
-const MAX_ROWS = 200;
-const REQUEST_TIMEOUT = 7000;
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
+const REQUEST_TIMEOUT = 9000;
 
 async function fetchJson(url) {
   const ctrl = new AbortController();
@@ -61,22 +37,15 @@ async function fetchJson(url) {
   try {
     const res = await fetch(url, { signal: ctrl.signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json();
+    const text = await res.text();
+    return JSON.parse(text);
   } finally {
     clearTimeout(timer);
   }
 }
 
-async function fetchJsonWithFallback(url) {
-  try {
-    return await fetchJson(url);
-  } catch (err) {
-    try {
-      return await fetchJson(`/api/rss?url=${encodeURIComponent(url)}`);
-    } catch {
-      throw err;
-    }
-  }
+async function fetchJsonViaProxy(url) {
+  return fetchJson(`/api/rss?url=${encodeURIComponent(url)}`);
 }
 
 function pickValue(row, keys) {
@@ -232,63 +201,99 @@ function normalizeRows(rows, source) {
   return projects;
 }
 
-function pickResource(resources = []) {
-  if (!Array.isArray(resources)) return null;
-  const preferred = resources.find((r) => r.datastore_active);
-  if (preferred) return preferred;
-  return resources.find((r) => String(r.format || '').match(/json|csv|xls/i));
+function mapWorldBankStatus(raw) {
+  const v = String(raw || '').toLowerCase();
+  if (v.includes('closed') || v.includes('completed')) return 'operating';
+  if (v.includes('pipeline')) return 'planning';
+  if (v.includes('dropped') || v.includes('cancelled')) return 'stalled';
+  return 'ongoing';
 }
 
-async function fetchCkanRows(base, resource) {
-  if (!resource) return [];
-  if (resource.datastore_active && resource.id) {
-    const url = `${base}/datastore_search?resource_id=${resource.id}&limit=${MAX_ROWS}`;
-    const data = await fetchJsonWithFallback(url);
-    return data?.result?.records || [];
-  }
-  if (resource.url && String(resource.format || '').toLowerCase().includes('json')) {
-    const data = await fetchJsonWithFallback(resource.url);
-    if (Array.isArray(data)) return data.slice(0, MAX_ROWS);
-    if (Array.isArray(data?.records)) return data.records.slice(0, MAX_ROWS);
-  }
-  return [];
+function inferWorldBankSector(name) {
+  const n = String(name || '').toLowerCase();
+  if (/hydro|power|electric|energy|grid|transmission/.test(n)) return 'Hydro Energy';
+  if (/road|bridge|highway|transport|corridor|connectivity/.test(n)) return 'Roads';
+  if (/rail|metro/.test(n)) return 'Rail';
+  if (/airport|aviation/.test(n)) return 'Aviation';
+  if (/water|irrigation|sanitation|drainage/.test(n)) return 'Water Supply';
+  if (/urban|municipal|resilience|housing|city/.test(n)) return 'Urban Dev';
+  if (/digital|telecom|broadband|ict|tech/.test(n)) return 'IT/Telecom';
+  return 'Development';
 }
 
-async function fetchCkanProjects(portal) {
-  const results = [];
-  const seen = new Set();
-  for (const term of CKAN_SEARCH_TERMS) {
-    const url = `${portal.base}/package_search?q=${encodeURIComponent(term)}&rows=${MAX_DATASETS}`;
-    const data = await fetchJsonWithFallback(url);
-    const datasets = data?.result?.results || [];
-    for (const ds of datasets) {
-      if (!ds?.id || seen.has(ds.id)) continue;
-      seen.add(ds.id);
-      const resource = pickResource(ds.resources || []);
-      const rows = await fetchCkanRows(portal.base, resource);
-      results.push(...normalizeRows(rows, {
-        id: `${portal.id}-${ds.id}`,
-        name: portal.name,
-      }));
-    }
+function formatUsdShort(num) {
+  if (!Number.isFinite(num) || num <= 0) return 'TBD';
+  if (num >= 1_000_000_000) return `USD ${(num / 1_000_000_000).toFixed(2)}B`;
+  if (num >= 1_000_000) return `USD ${(num / 1_000_000).toFixed(0)}M`;
+  return `USD ${Math.round(num).toLocaleString()}`;
+}
+
+function normalizeWorldBankProject(p) {
+  if (!p?.id || !p?.project_name) return null;
+  const amtNum = parseNumber(p.totalamt || p.totalcommamt);
+  const approvalDate = p.boardapprovaldate ? new Date(p.boardapprovaldate) : null;
+  const closingDate = p.closingdate ? new Date(p.closingdate) : null;
+  const startYear = approvalDate && !Number.isNaN(approvalDate.getTime()) ? approvalDate.getFullYear() : '—';
+  const endYear = closingDate && !Number.isNaN(closingDate.getTime()) ? closingDate.getFullYear() : '—';
+  const status = mapWorldBankStatus(p.status);
+  const sector = inferWorldBankSector(p.project_name);
+  const approvedLabel = approvalDate && !Number.isNaN(approvalDate.getTime())
+    ? approvalDate.toISOString().slice(0, 10)
+    : 'N/A';
+
+  let spent = 45;
+  if (status === 'operating') spent = 100;
+  else if (status === 'planning') spent = 10;
+  else if (status === 'stalled') spent = 0;
+  else if (approvalDate && closingDate && closingDate > approvalDate) {
+    const pct = ((Date.now() - approvalDate.getTime()) / (closingDate.getTime() - approvalDate.getTime())) * 100;
+    spent = Math.round(Math.max(5, Math.min(95, pct)));
   }
-  return results;
+
+  return {
+    id: `wb-${p.id}`,
+    name: p.project_name,
+    sector,
+    priority: amtNum && amtNum >= 100_000_000 ? 'Strategic' : 'Standard',
+    capacity: p.prodlinetext || 'National',
+    budget: formatUsdShort(amtNum),
+    budgetValue: amtNum || null,
+    budgetCurrency: 'USD',
+    spent,
+    status,
+    province: 'National',
+    district: 'National',
+    startYear,
+    endYear,
+    agency: p.impagency || 'Govt of Nepal / World Bank',
+    description: `World Bank Nepal project (${p.id}) — status: ${p.status || 'Active'}.`,
+    source: 'World Bank Projects API',
+    url: p.url || `https://projects.worldbank.org/en/projects-operations/project-detail/${p.id}`,
+    timeline: [
+      { date: approvedLabel, text: `Board approved (${formatUsdShort(amtNum)}) — ${p.status || 'Active'}.` },
+      ...(closingDate && !Number.isNaN(closingDate.getTime())
+        ? [{ date: closingDate.toISOString().slice(0, 10), text: 'Scheduled closing date.' }]
+        : []),
+    ],
+  };
 }
 
 export async function fetchProjectsFromSources() {
   const projects = [];
   const sourcesUsed = [];
 
-  for (const portal of CKAN_PORTALS) {
-    try {
-      const data = await fetchCkanProjects(portal);
-      if (data.length) {
-        projects.push(...data);
-        sourcesUsed.push(portal.name);
+  try {
+    const data = await fetchJsonViaProxy(WORLD_BANK_PROJECTS_URL);
+    const map = data?.projects;
+    if (map && typeof map === 'object') {
+      const items = Object.values(map).map(normalizeWorldBankProject).filter(Boolean);
+      if (items.length > 0) {
+        projects.push(...items);
+        sourcesUsed.push('World Bank Projects API');
       }
-    } catch {
-      // ignore portal failures, we will fall back to seed data
     }
+  } catch (err) {
+    console.warn('[Projects] World Bank sync unavailable:', err?.message);
   }
 
   return { projects, sourcesUsed };
