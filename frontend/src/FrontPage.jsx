@@ -20,14 +20,14 @@ export function ImageCard({ article }) {
       <div
         className="img-card-top"
         style={hasImg
-          ? { backgroundImage: `url(${img.url})` }
+          ? { backgroundImage: `url("${img.url}")` }
           : { background: `linear-gradient(135deg,${clr}25,${clr}05)` }
         }>
         <div className="img-card-overlay">
           <span className="cat-pill" style={{ background: clr }}>
             {CAT_ICONS[article.category] || ''} {article.category || 'News'}
           </span>
-          {hasImg && <span className="real-img-badge" title="Real article photo">📸</span>}
+          {img.type === 'rss' && <span className="real-img-badge" title="Real article photo">📸</span>}
         </div>
       </div>
       <div className="img-card-body">
@@ -66,7 +66,7 @@ function SlideWrapper({ a, clr }) {
       target="_blank"
       rel="noopener noreferrer"
       style={hasImg
-        ? { backgroundImage: `url(${img.url})` }
+        ? { backgroundImage: `url("${img.url}")` }
         : { background: `linear-gradient(135deg,${clr}35,${clr}05)` }
       }
     >
@@ -83,7 +83,7 @@ function SlideWrapper({ a, clr }) {
             <span>{articleLocation(a)}</span>
             <span>{a.timeAgo}</span>
           </div>
-          <button className="frosted-btn small">Read Brief &rarr;</button>
+          <span className="frosted-btn small">Read Brief &rarr;</span>
         </div>
       </div>
     </a>

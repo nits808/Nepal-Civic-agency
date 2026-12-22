@@ -266,6 +266,52 @@ function StoriesTab({ articles }) {
   const [sortBy,     setSortBy]     = useStateInner('status');
   const [search,     setSearch]     = useStateInner('');
 
+  const clusters = useMemo(() => {
+    const list = Array.isArray(articles) ? articles : [];
+    const STOP = new Set(['the','and','for','with','from','that','this','are','was','were','has','have','nepal','says','news','over','into','amid','after']);
+    const tokenize = (title) => new Set(
+      String(title || '').toLowerCase()
+        .replace(/[^\w\s\u0900-\u097f]/g, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length > 2 && !STOP.has(w))
+    );
+    const items = list.slice(0, 250).map((a) => ({ a, tok: tokenize(a.title) }));
+    const used = new Set();
+    const out = [];
+    const now = Date.now();
+    for (let i = 0; i < items.length; i++) {
+      if (used.has(i)) continue;
+      used.add(i);
+      const group = [items[i].a];
+      for (let j = i + 1; j < items.length; j++) {
+        if (used.has(j)) continue;
+        if (items[i].a.category !== items[j].a.category) continue;
+        let inter = 0;
+        for (const t of items[i].tok) if (items[j].tok.has(t)) inter++;
+        const union = items[i].tok.size + items[j].tok.size - inter;
+        if (union > 0 && inter / union >= 0.35) {
+          group.push(items[j].a);
+          used.add(j);
+        }
+      }
+      group.sort((x, y) => new Date(y.date || 0) - new Date(x.date || 0));
+      const lead = group[0];
+      const latestDate = new Date(lead.date || 0).getTime() || 0;
+      const ageH = (now - latestDate) / 3_600_000;
+      const status = ageH < 12 ? 'developing' : ageH < 48 ? 'maturing' : 'archived';
+      out.push({
+        id: `cl-${lead.id || i}`,
+        headline: lead.title,
+        category: lead.category || 'politics',
+        sources: [...new Set(group.map((g) => g.source).filter(Boolean))],
+        articles: group,
+        latestDate,
+        status,
+      });
+    }
+    return out.sort((x, y) => y.latestDate - x.latestDate);
+  }, [articles]);
+
 
 
   const allCats = useMemo(() => {
@@ -530,7 +576,7 @@ export function AnalyticsPage({ articles, feedStatus = {} }) {
                         borderRadius:3,transition:'width 1s',
                       }}/>
                     </div>
-                    <div style={{fontSize:'0.72rem',color:'#f1f5f9',fontWeight:700,width:28,textAlign:'right'}}>
+                    <div style={{fontSize:'0.72rem',color:'var(--text-1)',fontWeight:700,width:28,textAlign:'right'}}>
                       {s.value}
                     </div>
                   </div>

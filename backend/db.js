@@ -97,10 +97,22 @@ export async function upsertArticles(articles) {
   const db = getDB();
 
   const stmts = articles.map(row => ({
-    sql: `INSERT OR REPLACE INTO articles
+    sql: `INSERT INTO articles
       (id, title, link, description, category, district, province,
        date, time_ago, source, feed_type, image_url, has_real_image, og_image, fetched_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch())`,
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch())
+      ON CONFLICT(id) DO UPDATE SET
+        title = excluded.title,
+        description = CASE WHEN length(excluded.description) > length(COALESCE(articles.description, '')) THEN excluded.description ELSE articles.description END,
+        category = excluded.category,
+        district = excluded.district,
+        province = excluded.province,
+        date = excluded.date,
+        time_ago = excluded.time_ago,
+        image_url = COALESCE(excluded.image_url, articles.image_url),
+        has_real_image = MAX(excluded.has_real_image, COALESCE(articles.has_real_image, 0)),
+        og_image = COALESCE(excluded.og_image, articles.og_image),
+        fetched_at = unixepoch()`,
     args: [
       row.id,
       row.title,
@@ -120,13 +132,22 @@ export async function upsertArticles(articles) {
   }));
 
   try {
-    // Process in batches of 50 to avoid payload limits
+    // Track genuinely new IDs so WS only broadcasts actual new articles
+    const ids = articles.map(a => a.id).filter(Boolean);
+    const existingSet = new Set();
+    for (let i = 0; i < ids.length; i += 80) {
+      const sliceIds = ids.slice(i, i + 80);
+      const ph = sliceIds.map(() => '?').join(',');
+      const exRes = await db.execute({ sql: `SELECT id FROM articles WHERE id IN (${ph})`, args: sliceIds });
+      for (const r of exRes.rows) existingSet.add(r.id);
+    }
+
     const BATCH_SIZE = 50;
     for (let i = 0; i < stmts.length; i += BATCH_SIZE) {
       const slice = stmts.slice(i, i + BATCH_SIZE);
       await db.batch(slice, 'write');
     }
-    return articles.length;
+    return ids.filter(id => !existingSet.has(id)).length;
   } catch (e) {
     console.warn('[DB] upsertArticles failed:', e.message);
     return 0;
@@ -287,12 +308,13 @@ export async function cacheOgImage(url, ogImage) {
 export async function getCachedOgImage(url) {
   try {
     const res = await getDB().execute({
-      sql: 'SELECT og_image FROM og_image_cache WHERE url = ?',
+      sql: 'SELECT og_image, fetched_at FROM og_image_cache WHERE url = ?',
       args: [url]
     });
-    return res.rows[0]?.og_image || null;
+    if (res.rows.length === 0) return undefined;
+    return res.rows[0].og_image || null;
   } catch (e) {
-    return null;
+    return undefined;
   }
 }
 

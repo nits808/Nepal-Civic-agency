@@ -1,14 +1,21 @@
 import { probeAllStations } from './lib/radioProbe.js';
 
 export default async function handler(req, res) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+
   if (req.method === 'OPTIONS') {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
     return res.status(204).end();
   }
 
   try {
-    const report = await probeAllStations({ timeoutMs: 4500, stopOnFirstOk: true });
+    const budgetPromise = new Promise((_, reject) =>
+      setTimeout(() => reject(new Error('Radio status probe timeout')), 8500)
+    );
+    const report = await Promise.race([
+      probeAllStations({ timeoutMs: 2500, stopOnFirstOk: true, hostPacingMs: 200 }),
+      budgetPromise,
+    ]);
     const stations = {};
 
     for (const s of report.stations) {
@@ -20,7 +27,6 @@ export default async function handler(req, res) {
       };
     }
 
-    res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600');
     return res.status(200).json({
       checkedAt: report.checkedAt,

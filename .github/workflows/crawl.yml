@@ -38,4 +38,9 @@ jobs:
         env:
           TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
-        run: node backend/crawler.js
+        run: |
+          if [ -z "$TURSO_DATABASE_URL" ] || [ -z "$TURSO_AUTH_TOKEN" ]; then
+            echo "Error: TURSO_DATABASE_URL and TURSO_AUTH_TOKEN secrets must be configured."
+            exit 1
+          fi
+          node backend/crawler.js

@@ -243,7 +243,25 @@ export default function FmRadioWidget() {
       handleFailureRef.current(classifyMediaError(audio), attemptRef.current);
     };
 
+    const onRecovered = () => {
+      if (!wantPlayRef.current || audio.paused || audio.readyState < 3) return;
+      if (stallTimerRef.current) {
+        clearTimeout(stallTimerRef.current);
+        stallTimerRef.current = null;
+      }
+      if (connectTimerRef.current) {
+        clearTimeout(connectTimerRef.current);
+        connectTimerRef.current = null;
+      }
+      retryCountRef.current = 0;
+      setStatus((prev) => (prev === 'playing' ? prev : 'playing'));
+      setErrorMsg(null);
+    };
+
     audio.addEventListener('playing', onPlaying);
+    audio.addEventListener('canplay', onRecovered);
+    audio.addEventListener('canplaythrough', onRecovered);
+    audio.addEventListener('timeupdate', onRecovered);
     audio.addEventListener('waiting', onWaiting);
     audio.addEventListener('stalled', onStalled);
     audio.addEventListener('ended', onEnded);
@@ -254,6 +272,9 @@ export default function FmRadioWidget() {
       attemptRef.current += 1;
       clearTimers();
       audio.removeEventListener('playing', onPlaying);
+      audio.removeEventListener('canplay', onRecovered);
+      audio.removeEventListener('canplaythrough', onRecovered);
+      audio.removeEventListener('timeupdate', onRecovered);
       audio.removeEventListener('waiting', onWaiting);
       audio.removeEventListener('stalled', onStalled);
       audio.removeEventListener('ended', onEnded);

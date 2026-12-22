@@ -133,7 +133,7 @@ function getHostname(url) {
   }
 }
 
-export async function probeAllStations({ timeoutMs = 8000, stopOnFirstOk = false } = {}) {
+export async function probeAllStations({ timeoutMs = 8000, stopOnFirstOk = false, hostPacingMs = 200 } = {}) {
   const checkedAt = new Date().toISOString();
 
   // Group stations by primary hostname so we never burst multiple concurrent
@@ -149,10 +149,14 @@ export async function probeAllStations({ timeoutMs = 8000, stopOnFirstOk = false
 
   await Promise.all(
     Array.from(byHost.values()).map(async (hostStations) => {
-      for (const station of hostStations) {
+      for (let sIdx = 0; sIdx < hostStations.length; sIdx++) {
+        const station = hostStations[sIdx];
         const results = [];
-        for (const stream of station.streams) {
-          const r = await probeStreamUrl(stream, { timeoutMs });
+        for (let i = 0; i < station.streams.length; i++) {
+          if ((sIdx > 0 || i > 0) && hostPacingMs > 0) {
+            await new Promise((resolve) => setTimeout(resolve, hostPacingMs));
+          }
+          const r = await probeStreamUrl(station.streams[i], { timeoutMs });
           results.push(r);
           if (stopOnFirstOk && r.ok && r.isHttps) break;
         }

@@ -53,18 +53,18 @@ export { FEED_TYPES, TIER_META, CAT_COLORS, CAT_ICONS };
 // ═══════════════════════════════════════════════════════════════
 
 export const FALLBACK_IMAGES = {
-  disaster: '/images/disaster-fallback.png',
-  health: '/images/health-fallback.png',
-  economy: '/images/economy-fallback.png',
-  politics: '/images/politics-fallback.png',
-  infrastructure: '/images/infrastructure-fallback.png',
-  sports: '/images/sports-fallback.png',
-  tourism: '/images/tourism-fallback.png',
-  environment: '/images/environment-fallback.png',
-  education: '/images/education-fallback.png',
-  law: '/images/law-fallback.png',
-  technology: '/images/technology-fallback.png',
-  international: '/images/international-fallback.png',
+  disaster: '/images/disaster-fallback.svg',
+  health: '/images/health-fallback.svg',
+  economy: '/images/economy-fallback.svg',
+  politics: '/images/politics-fallback.svg',
+  infrastructure: '/images/infrastructure-fallback.svg',
+  sports: '/images/sports-fallback.svg',
+  tourism: '/images/tourism-fallback.svg',
+  environment: '/images/environment-fallback.svg',
+  education: '/images/education-fallback.svg',
+  law: '/images/law-fallback.svg',
+  technology: '/images/technology-fallback.svg',
+  international: '/images/international-fallback.svg',
 };
 
 // Fallback logic
@@ -111,13 +111,64 @@ function _isValidImageUrl(url) {
 }
 
 
+// ── Pre-compiled regex matchers (word-boundary, case-insensitive) ──
+function escapeRegex(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function makeWordRegex(phrase) {
+  return new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegex(phrase)}(?![\\p{L}\\p{N}])`, 'iu');
+}
+
+const KEYWORD_REGEXES = Object.fromEntries(
+  Object.entries(KEYWORDS).map(([cat, kws]) => [cat, kws.map(makeWordRegex)])
+);
+
+const PLACE_REGEXES = PLACE_KEYS_SORTED.map((place) => ({
+  place,
+  re: makeWordRegex(place),
+}));
+
+const DISTRICT_REGEXES = Object.entries(DIST_MAP).map(([district, province]) => ({
+  district,
+  province,
+  re: makeWordRegex(district),
+}));
+
+function stableHashId(feedId, seed) {
+  let h = 0x811c9dc5;
+  const s = String(seed || '');
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return `${feedId}-${(h >>> 0).toString(36)}`;
+}
+
+function decodeEntities(str) {
+  return String(str || '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const code = parseInt(dec, 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : ' ';
+    });
+}
+
 // ── Classification & geo-tagging ─────────────────────────────
 
 export function classify(text) {
-  const t = text.toLowerCase();
+  const t = String(text || '');
   let best = 'politics', max = 0;
-  for (const [cat, kws] of Object.entries(KEYWORDS)) {
-    const hits = kws.filter(k => t.includes(k)).length;
+  for (const [cat, regexes] of Object.entries(KEYWORD_REGEXES)) {
+    let hits = 0;
+    for (const re of regexes) {
+      if (re.test(t)) hits++;
+    }
     if (hits > max) { max = hits; best = cat; }
   }
   return best;
@@ -127,8 +178,8 @@ export function classify(text) {
  * geoTag — extracts the STORY location (not the publisher address)
  *
  * Strategy (in priority order):
- *  1. Scan the combined title+description for 400+ place names using
- *     longest-match-first to avoid false positives.
+ *  1. Scan title first, then description, for 400+ place names using
+ *     longest-match-first word-boundary regexes to avoid false positives.
  *  2. Scan for the 77 district names directly.
  *  3. Province-level signal words as a last resort.
  *  4. Default to Kathmandu / Bagmati.
@@ -137,17 +188,20 @@ export function classify(text) {
  * @param {string} [desc=''] - Article description / summary
  */
 export function geoTag(title, desc = '') {
-  // Combine title + description; title has higher semantic weight so scan it first
-  const titleL = (title || '').toLowerCase();
-  const descL  = (desc  || '').toLowerCase();
-  const combined = `${title || ''} ${desc || ''}`;
-  const combinedL = combined.toLowerCase();
+  const titleStr = String(title || '');
+  const descStr = String(desc || '');
+  const combinedL = `${titleStr} ${descStr}`.toLowerCase();
 
-  // ── Pass 1: named place lookup (longest match first) ────────────
-  for (const place of PLACE_KEYS_SORTED) {
-    const placeL = place.toLowerCase();
-    // Check title first (higher priority), then description
-    if (titleL.includes(placeL) || descL.includes(placeL)) {
+  // ── Pass 1: named place lookup (title prioritized, longest first) ─
+  for (const { place, re } of PLACE_REGEXES) {
+    if (re.test(titleStr)) {
+      const district = PLACE_TO_DISTRICT[place];
+      const province = districtToProvince(district);
+      if (district && province) return { district, province };
+    }
+  }
+  for (const { place, re } of PLACE_REGEXES) {
+    if (re.test(descStr)) {
       const district = PLACE_TO_DISTRICT[place];
       const province = districtToProvince(district);
       if (district && province) return { district, province };
@@ -155,9 +209,8 @@ export function geoTag(title, desc = '') {
   }
 
   // ── Pass 2: direct district name scan ───────────────────────────
-  for (const [district, province] of Object.entries(DIST_MAP)) {
-    const dL = district.toLowerCase();
-    if (titleL.includes(dL) || descL.includes(dL)) {
+  for (const { district, province, re } of DISTRICT_REGEXES) {
+    if (re.test(titleStr) || re.test(descStr)) {
       return { district, province };
     }
   }
@@ -166,7 +219,7 @@ export function geoTag(title, desc = '') {
   if (combinedL.includes('koshi') || combinedL.includes('province 1') || combinedL.includes('province no. 1'))
     return { district: 'Morang', province: 'Province No. 1' };
   if (combinedL.includes('madhesh') || combinedL.includes('terai plains') || combinedL.includes('madhesi'))
-    return { district: 'Janakpur', province: 'Madhesh' };
+    return { district: 'Dhanusha', province: 'Madhesh' };
   if (combinedL.includes('lumbini province') || combinedL.includes('province 5') || combinedL.includes('province no. 5'))
     return { district: 'Rupandehi', province: 'Lumbini' };
   if (combinedL.includes('gandaki') || combinedL.includes('province 4') || combinedL.includes('province no. 4'))
@@ -340,18 +393,17 @@ export function parseRSS(xml, feed) {
         imageUrl = null;
       }
 
-      let desc = rawDesc
-        .replace(/<[^>]*>/g, '')
-        .replace(/&[a-z#0-9]+;/gi, ' ')
+      let desc = decodeEntities(rawDesc.replace(/<[^>]*>/g, ''))
         .replace(/\s+/g, ' ')
         .trim()
         .slice(0, 300);
 
+      const dcDateEl = item.getElementsByTagNameNS('*', 'date')[0];
       const pub =
         item.querySelector('pubDate')?.textContent?.trim() ||
         item.querySelector('published')?.textContent?.trim() ||
         item.querySelector('updated')?.textContent?.trim() ||
-        item.querySelector('dc\\:date')?.textContent?.trim() || '';
+        dcDateEl?.textContent?.trim() || '';
 
       if (!title || title.length < 5) return;
 
@@ -370,7 +422,7 @@ export function parseRSS(xml, feed) {
       }
 
       results.push({
-        id: `${feed.id}-${i}`,
+        id: stableHashId(feed.id, link || title),
         title,
         link,
         description: desc,

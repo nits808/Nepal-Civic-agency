@@ -6,13 +6,22 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 
   if (req.method === 'OPTIONS') {
-    return res.status(200).end();
+    return res.status(204).end();
   }
 
   // Parse IDs from POST body or GET query (?article_ids=... or ?ids=...)
   let article_ids = [];
   if (req.method === 'POST') {
-    const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+    let body = req.body;
+    if (typeof body === 'string') {
+      try {
+        body = JSON.parse(body || '{}');
+      } catch {
+        return res.status(400).json({ ok: false, error: 'Invalid JSON body' });
+      }
+    } else {
+      body = body || {};
+    }
     article_ids = body.article_ids || body.ids;
   } else if (req.method === 'GET') {
     const qIds = req.query.article_ids || req.query.ids;

@@ -331,7 +331,7 @@ export function computeProjectStats(projects) {
       if (cap.includes('mw') || String(p.sector || '').toLowerCase().includes('hydro')) {
         totals.hydroMw += capNum;
       }
-      if (cap.includes('km') || String(p.sector || '').toLowerCase().includes('road')) {
+      if (cap.includes('km') && String(p.sector || '').toLowerCase().includes('road')) {
         totals.roadKm += capNum;
       }
     }
@@ -341,12 +341,33 @@ export function computeProjectStats(projects) {
 }
 
 export function mergeProjects(seed, incoming) {
-  const seen = new Set(seed.map((p) => `${p.name}-${p.district}-${p.sector}`));
-  const merged = [...seed];
+  const indexByKey = new Map();
+  const merged = seed.map((p, idx) => {
+    const key = `${p.name}-${p.district}-${p.sector}`.toLowerCase();
+    indexByKey.set(key, idx);
+    return { ...p };
+  });
+
   incoming.forEach((p) => {
-    const key = `${p.name}-${p.district}-${p.sector}`;
-    if (!seen.has(key)) {
-      seen.add(key);
+    const key = `${p.name}-${p.district}-${p.sector}`.toLowerCase();
+    if (indexByKey.has(key)) {
+      const i = indexByKey.get(key);
+      const prev = merged[i];
+      merged[i] = {
+        ...prev,
+        ...p,
+        // Preserve richer seed metadata when incoming fields are empty
+        description: p.description || prev.description,
+        agency: p.agency || prev.agency,
+        capacity: p.capacity || prev.capacity,
+        budget: p.budget || prev.budget,
+        spent: Number.isFinite(p.spent) ? p.spent : prev.spent,
+        timeline: Array.isArray(p.timeline) && p.timeline.length > 0
+          ? [...p.timeline, ...(Array.isArray(prev.timeline) ? prev.timeline : [])].slice(0, 12)
+          : prev.timeline,
+      };
+    } else {
+      indexByKey.set(key, merged.length);
       merged.push(p);
     }
   });

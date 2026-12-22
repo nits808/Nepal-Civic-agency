@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { probeAllStations } from '../api/lib/radioProbe.js';
+import { safeFetch } from '../api/lib/safeFetch.js';
 
 const RADIO_CACHE_MS = 5 * 60 * 1000;
 let radioStatusCache = { ts: 0, payload: null };
@@ -11,7 +12,7 @@ const radioStatusPlugin = () => ({
     server.middlewares.use('/api/radio-status', async (_req, res) => {
       try {
         if (!radioStatusCache.payload || Date.now() - radioStatusCache.ts > RADIO_CACHE_MS) {
-          const report = await probeAllStations({ timeoutMs: 4500, stopOnFirstOk: true });
+          const report = await probeAllStations({ timeoutMs: 2500, stopOnFirstOk: true, hostPacingMs: 200 });
           const stations = {};
           for (const s of report.stations) {
             stations[s.id] = {
@@ -76,15 +77,30 @@ const rssProxyPlugin = () => ({
           return res.end('Access to private network denied');
         }
 
-        const fetchRes = await fetch(targetUrl, {
-          headers: { 'User-Agent': 'Mozilla/5.0 (compatible; NCIG-Bot/3.0)' },
-          signal: AbortSignal.timeout(8000),
-        });
+        const fetchRes = await safeFetch(
+          targetUrl,
+          {
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (compatible; NCIG-Bot/4.0)',
+              Accept: 'application/rss+xml, application/xml, text/xml, application/atom+xml, application/json, text/plain;q=0.8',
+            },
+            signal: AbortSignal.timeout(8000),
+          },
+          { maxRedirects: 3, maxBytes: 2 * 1024 * 1024 }
+        );
+
+        const contentType = fetchRes.headers.get('content-type') || 'application/xml';
+        if (!/(xml|rss|atom|json|text\/plain)/i.test(contentType)) {
+          await fetchRes.body?.cancel().catch(() => {});
+          res.statusCode = 415;
+          return res.end('Unsupported upstream content type');
+        }
 
         const arrayBuffer = await fetchRes.arrayBuffer();
         const buffer = Buffer.from(arrayBuffer);
 
-        res.setHeader('Content-Type', fetchRes.headers.get('content-type') || 'application/xml');
+        res.setHeader('Content-Type', contentType);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Access-Control-Allow-Origin', '*');
         res.statusCode = fetchRes.status;
         res.end(buffer);

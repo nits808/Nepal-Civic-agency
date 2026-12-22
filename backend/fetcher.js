@@ -5,14 +5,15 @@ function isSafeUrl(urlStr) {
     const u = new URL(urlStr);
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
     
-    const host = u.hostname;
-    if (host === 'localhost') return false;
+    const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (host === 'localhost' || host.endsWith('.localhost')) return false;
+    if (/^0\.\d+\.\d+\.\d+$/.test(host)) return false;
     if (/^127\.\d+\.\d+\.\d+$/.test(host)) return false;
     if (/^169\.254\.\d+\.\d+$/.test(host)) return false;
     if (/^10\.\d+\.\d+\.\d+$/.test(host)) return false;
     if (/^192\.168\.\d+\.\d+$/.test(host)) return false;
     if (/^172\.(1[6-9]|2\d|3[0-1])\.\d+\.\d+$/.test(host)) return false;
-    if (host.includes('::')) return false;
+    if (host.includes(':')) return false;
 
     return true;
   } catch {
@@ -106,7 +107,7 @@ export async function fetchOgImage(url) {
   if (!url || url.startsWith('#') || !isSafeUrl(url)) return null;
 
   const cached = await getCachedOgImage(url);
-  if (cached) return cached;
+  if (cached !== undefined) return cached;
 
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), OG_FETCH_TIMEOUT);
@@ -136,10 +137,15 @@ export async function fetchOgImage(url) {
             ogImage = null;
         }
     }
-    if (ogImage) await cacheOgImage(url, ogImage);
+    if (ogImage) {
+      await cacheOgImage(url, ogImage);
+    } else {
+      await cacheOgImage(url, ''); // negative cache to avoid re-fetching imageless pages
+    }
     return ogImage;
   } catch {
     clearTimeout(timer);
+    await cacheOgImage(url, '');
     return null;
   }
 }

@@ -40,20 +40,23 @@ export function ExplorerPage({ articles }) {
     unclear: { label: 'Impact unclear from excerpt', icon: '?', className: 'impact-unc' },
   };
 
-  const search = () => {
-    if (!query.trim()) return;
-    const q = query.toLowerCase();
-    const cleanQ = q.replace(/^[^a-z]+/,'').trim();
-    let matched = articles.filter(a =>
-      (a.title && a.title.toLowerCase().includes(cleanQ)) ||
-      (a.description && a.description.toLowerCase().includes(cleanQ)) ||
-      (a.category && a.category.toLowerCase().includes(cleanQ)) ||
-      (a.province && a.province.toLowerCase().includes(cleanQ)) ||
-      (a.district && a.district.toLowerCase().includes(cleanQ)) ||
-      (a.source && a.source.toLowerCase().includes(cleanQ))
-    );
-    setResults({ query, articles: matched.slice(0, 30), total: matched.length });
+  const runSearch = (rawInput) => {
+    const q = String(rawInput ?? query).trim();
+    if (!q) return;
+    const cleanQ = q.toLowerCase().replace(/^[^\p{L}\p{N}]+/u, '').trim();
+    if (!cleanQ) return;
+    const tokens = cleanQ.split(/\s+/).filter((t) => t.length >= 2 && !['show','news','in','reports','updates'].includes(t));
+    const searchTokens = tokens.length > 0 ? tokens : [cleanQ];
+
+    const matched = articles.filter((a) => {
+      const hay = `${a.title || ''} ${a.description || ''} ${a.category || ''} ${a.province || ''} ${a.district || ''} ${a.source || ''}`.toLowerCase();
+      if (hay.includes(cleanQ)) return true;
+      return searchTokens.some((tok) => hay.includes(tok));
+    });
+    setResults({ query: q, articles: matched.slice(0, 50), total: matched.length });
   };
+
+  const search = () => runSearch(query);
 
   const samples = [
     '🏛️ Show political news',
@@ -129,8 +132,9 @@ export function ExplorerPage({ articles }) {
             <div className="chips">
               {samples.map((s,i) => (
                 <button key={i} className="chip" onClick={() => {
-                  const q = s.replace(/^[^\s]+\s/,'');
-                  setQuery(q); 
+                  const q = s.replace(/^[^\s]+\s+/, '');
+                  setQuery(q);
+                  runSearch(q);
                 }}>
                   {s}
                 </button>
@@ -183,7 +187,7 @@ export function ExplorerPage({ articles }) {
               </div>
             ) : (
               <>
-                {govDecisions.slice(0, expanded ? 40 : 5).map(({ article, impact, effectLine, posHits, negHits }) => {
+                {govDecisions.slice(0, expanded ? govDecisions.length : 5).map(({ article, impact, effectLine, posHits, negHits }) => {
                   const meta = impactStyle[impact] || impactStyle.unclear;
                 const loc = [article.district, article.province].filter(Boolean).join(', ') || 'Nepal';
                 return (

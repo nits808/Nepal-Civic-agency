@@ -38,19 +38,22 @@ function writeCache(articles, feedStatus, source = 'backend') {
 // -- Check if backend is available ---------------------------
 // BUG-03 FIX: Capture timer ID and clear in both success and error paths
 // so the abort callback cannot fire after the function has already resolved.
-async function checkBackend() {
+async function checkBackendHealth() {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 2000);
+  const timer = setTimeout(() => ctrl.abort(), 2500);
   try {
     const r = await fetch(`${BACKEND_URL}/api/health`, { signal: ctrl.signal });
     clearTimeout(timer);
     const ct = r.headers.get('content-type') || '';
-    if (!r.ok || !ct.includes('application/json')) return false;
+    if (!r.ok || !ct.includes('application/json')) return { ok: false, wsEnabled: false };
     const data = await r.json();
-    return Boolean(data?.status === 'ok' && data?.service === 'ncig-backend');
+    return {
+      ok: Boolean(data?.status === 'ok' && data?.service === 'ncig-backend'),
+      wsEnabled: Boolean(data?.wsEnabled),
+    };
   } catch {
     clearTimeout(timer);
-    return false;
+    return { ok: false, wsEnabled: false };
   }
 }
 
@@ -61,7 +64,23 @@ async function fetchFromBackend() {
   });
   if (!r.ok) throw new Error(`Backend HTTP ${r.status}`);
   const data = await r.json();
-  const feedStatus = data.feedStatus || {};
+  // Normalize array feedStatus (older Express) to keyed object map
+  let feedStatus = data.feedStatus || {};
+  if (Array.isArray(feedStatus)) {
+    const map = {};
+    for (const row of feedStatus) {
+      const key = row.feed_id || row.id;
+      if (key) {
+        map[key] = {
+          ok: row.ok === 1 || row.ok === true || (row.article_count || 0) > 0,
+          count: row.article_count || 0,
+          name: row.feed_name || row.name,
+          type: row.feed_type || row.type,
+        };
+      }
+    }
+    feedStatus = map;
+  }
   return { articles: Array.isArray(data.articles) ? data.articles : [], feedStatus };
 }
 
@@ -71,7 +90,7 @@ async function fetchOneFeed(feed) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
-    const r = await fetch("/api/rss?url=" + encodeURIComponent(feed.url), { signal: ctrl.signal });
+    const r = await fetch(`${BACKEND_URL}/api/rss?url=` + encodeURIComponent(feed.url), { signal: ctrl.signal });
     clearTimeout(timer);
     if (!r.ok) return { ok: false, items: [] };
     const text = await r.text();
@@ -155,22 +174,31 @@ export function useNews() {
   const wsRef        = useRef(null);
   const mountedRef   = useRef(true);
   const wsTimerRef   = useRef(null); // tracks pending reconnect timer
+  const wsAttemptsRef = useRef(0);
+  const wsEnabledRef = useRef(false);
+  const toastTimerRef = useRef(null);
   const imageCacheRef = useRef(new Map());
 
   const enhanceImages = useCallback(async (items = []) => {
     if (!items.length) return;
+    // Bound cache size to avoid unbounded memory growth
+    if (imageCacheRef.current.size > 500) {
+      imageCacheRef.current.clear();
+    }
     const toFetch = [];
+    const cachedUpdates = new Map();
     items.forEach(a => {
       if (!a?.link || a.hasRealImage) return;
       if (imageCacheRef.current.has(a.link)) {
         const cached = imageCacheRef.current.get(a.link);
-        if (cached) {
-          setArticles(prev => prev.map(p => p.link === a.link ? { ...p, imageUrl: cached, hasRealImage:true } : p));
-        }
+        if (cached) cachedUpdates.set(a.link, cached);
         return;
       }
       if (toFetch.length < IMAGE_FETCH_LIMIT) toFetch.push(a);
     });
+    if (cachedUpdates.size > 0 && mountedRef.current) {
+      setArticles(prev => prev.map(p => cachedUpdates.has(p.link) ? { ...p, imageUrl: cachedUpdates.get(p.link), hasRealImage: true } : p));
+    }
     if (!toFetch.length) return;
 
     let idx = 0;
@@ -180,16 +208,18 @@ export function useNews() {
         const img = await fetchOgImage(article.link);
         imageCacheRef.current.set(article.link, img || null);
         if (img && mountedRef.current) {
-          setArticles(prev => prev.map(p => p.link === article.link ? { ...p, imageUrl: img, hasRealImage:true } : p));
+          setArticles(prev => prev.map(p => p.link === article.link ? { ...p, imageUrl: img, hasRealImage: true } : p));
         }
       }
     };
     await Promise.all(Array.from({ length: IMAGE_CONCURRENCY }, worker));
   }, []);
 
-  // -- WebSocket connection ---------------------------------
+  // -- WebSocket connection (gated on wsEnabled or explicit VITE_WS_BASE_URL) --
   const connectWS = useCallback(() => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) return;
+    const hasExplicitWs = Boolean(import.meta.env.VITE_WS_BASE_URL);
+    if (!wsEnabledRef.current && !hasExplicitWs) return;
+    if (wsRef.current?.readyState === WebSocket.OPEN || wsRef.current?.readyState === WebSocket.CONNECTING) return;
 
     try {
       const ws = new WebSocket(WS_URL);
@@ -197,8 +227,8 @@ export function useNews() {
 
       ws.onopen = () => {
         if (!mountedRef.current) return;
+        wsAttemptsRef.current = 0;
         setWsConnected(true);
-        console.log('[WS] Connected to NCIG backend');
       };
 
       ws.onmessage = (event) => {
@@ -207,7 +237,10 @@ export function useNews() {
           const msg = JSON.parse(event.data);
           if (msg.type === 'NEW_ARTICLES') {
             setNewArticleToast({ source: msg.source, count: msg.count });
-            setTimeout(() => setNewArticleToast(null), 6000);
+            if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+            toastTimerRef.current = setTimeout(() => {
+              if (mountedRef.current) setNewArticleToast(null);
+            }, 6000);
             fetchFromBackend().then(({ articles, feedStatus }) => {
               if (!mountedRef.current) return;
               setArticles(dedup(articles));
@@ -223,8 +256,11 @@ export function useNews() {
       ws.onclose = () => {
         if (!mountedRef.current) return;
         setWsConnected(false);
-        // Schedule reconnect, store timer so cleanup can cancel it
-        wsTimerRef.current = setTimeout(connectWS, 5000);
+        if (wsAttemptsRef.current < 5) {
+          const delay = Math.min(30_000, 3000 * (2 ** wsAttemptsRef.current));
+          wsAttemptsRef.current += 1;
+          wsTimerRef.current = setTimeout(connectWS, delay);
+        }
       };
 
       ws.onerror = () => ws.close();
@@ -285,8 +321,13 @@ export function useNews() {
 
     // 2. Direct fetch from Turso-backed /api/articles
     try {
-      const { articles, feedStatus } = await fetchFromBackend();
+      const [health, apiData] = await Promise.all([
+        checkBackendHealth(),
+        fetchFromBackend(),
+      ]);
       if (!mountedRef.current) return;
+      wsEnabledRef.current = health.wsEnabled;
+      const { articles, feedStatus } = apiData;
       if (!articles || articles.length === 0) {
         throw new Error('No articles returned from API');
       }
@@ -295,7 +336,8 @@ export function useNews() {
       setFeedStatus(feedStatus);
       setBackendOnline(true);
       setLastUpdated(new Date());
-      setProgress({ done: RSS_FEEDS.length, total: RSS_FEEDS.length });
+      const feedTotal = Object.keys(feedStatus).length || RSS_FEEDS.length;
+      setProgress({ done: feedTotal, total: feedTotal });
       writeCache(unique, feedStatus, 'backend');
       connectWS();
       enhanceImages(unique);
@@ -319,20 +361,23 @@ export function useNews() {
       mountedRef.current = false;
       clearInterval(intervalRef.current);
       clearTimeout(wsTimerRef.current);  // cancel pending reconnect
+      clearTimeout(toastTimerRef.current);
       wsRef.current?.close();
     };
   }, [fetch_]);
 
-  const connectedFeeds = Object.values(feedStatus).filter(s => s.ok).length;
-  const govFeeds       = Object.values(feedStatus).filter(s => s.ok && s.type === 'govt').length;
-  const mediaFeeds     = Object.values(feedStatus).filter(s => s.ok && s.type === 'media').length;
-  const intlFeeds      = Object.values(feedStatus).filter(s => s.ok && s.type === 'intl').length;
+  const statusValues   = Object.values(feedStatus);
+  const connectedFeeds = statusValues.filter(s => s.ok).length;
+  const govFeeds       = statusValues.filter(s => s.ok && s.type === 'govt').length;
+  const mediaFeeds     = statusValues.filter(s => s.ok && (s.type === 'media' || s.type === 'tv' || s.type === 'regional')).length;
+  const intlFeeds      = statusValues.filter(s => s.ok && s.type === 'intl').length;
+  const totalFeeds     = statusValues.length || RSS_FEEDS.length;
 
   return {
     articles, loading, isRefreshing, feedStatus, lastUpdated,
     refetch: () => fetch_(true),
     progress, connectedFeeds, govFeeds, mediaFeeds, intlFeeds,
-    totalFeeds: RSS_FEEDS.length,
+    totalFeeds,
     backendOnline, wsConnected, newArticleToast,
   };
 }

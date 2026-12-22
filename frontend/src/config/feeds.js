@@ -151,31 +151,31 @@ export const RSS_FEEDS = [
   // Province-level coverage (Google News queries to ensure all provinces)
   { id:'gnews_koshi',   name:'Koshi Province News',    tier:3, type:'regional', verified: true,
     url:'https://news.google.com/rss/search?q=Koshi+Province+Nepal&hl=en-NP&gl=NP&ceid=NP:en',
-    province:'Province No. 1', forceProvince:'Province No. 1', forceDistrict:'Biratnagar' },
+    province:'Province No. 1', forceProvince:'Province No. 1', forceDistrict:'Morang' },
 
   { id:'gnews_madhesh', name:'Madhesh Province News',  tier:3, type:'regional', verified: true,
     url:'https://news.google.com/rss/search?q=Madhesh+Province+Nepal&hl=en-NP&gl=NP&ceid=NP:en',
-    province:'Madhesh', forceProvince:'Madhesh', forceDistrict:'Janakpur' },
+    province:'Madhesh', forceProvince:'Madhesh', forceDistrict:'Dhanusha' },
 
   { id:'gnews_bagmati', name:'Bagmati Province News',  tier:3, type:'regional', verified: true,
     url:'https://news.google.com/rss/search?q=Bagmati+Province+Nepal&hl=en-NP&gl=NP&ceid=NP:en',
-    province:'Bagmati', forceProvince:'Bagmati', forceDistrict:'Hetauda' },
+    province:'Bagmati', forceProvince:'Bagmati', forceDistrict:'Makwanpur' },
 
   { id:'gnews_gandaki', name:'Gandaki Province News',  tier:3, type:'regional', verified: true,
     url:'https://news.google.com/rss/search?q=Gandaki+Province+Nepal&hl=en-NP&gl=NP&ceid=NP:en',
-    province:'Gandaki', forceProvince:'Gandaki', forceDistrict:'Pokhara' },
+    province:'Gandaki', forceProvince:'Gandaki', forceDistrict:'Kaski' },
 
   { id:'gnews_lumbini', name:'Lumbini Province News',  tier:3, type:'regional', verified: true,
     url:'https://news.google.com/rss/search?q=Lumbini+Province+Nepal&hl=en-NP&gl=NP&ceid=NP:en',
-    province:'Lumbini', forceProvince:'Lumbini', forceDistrict:'Deukhuri' },
+    province:'Lumbini', forceProvince:'Lumbini', forceDistrict:'Dang' },
 
   { id:'gnews_karnali', name:'Karnali Province News',  tier:3, type:'regional', verified: true,
     url:'https://news.google.com/rss/search?q=Karnali+Province+Nepal&hl=en-NP&gl=NP&ceid=NP:en',
-    province:'Karnali', forceProvince:'Karnali', forceDistrict:'Birendranagar' },
+    province:'Karnali', forceProvince:'Karnali', forceDistrict:'Surkhet' },
 
   { id:'gnews_sudur',   name:'Sudurpashchim News',     tier:3, type:'regional', verified: true,
     url:'https://news.google.com/rss/search?q=Sudurpashchim+Province+Nepal&hl=en-NP&gl=NP&ceid=NP:en',
-    province:'Sudurpashchim', forceProvince:'Sudurpashchim', forceDistrict:'Godawari' },
+    province:'Sudurpashchim', forceProvince:'Sudurpashchim', forceDistrict:'Kailali' },
 
   // ══════════════════════════════════════════════════
   // TIER 4 — GOVERNMENT & INTERNATIONAL
@@ -258,7 +258,7 @@ export const RSS_FEEDS = [
     website:'https://aljazeera.com', province:'International' },
 
   { id:'bbc_world',    name:'BBC World News',          tier:4, type:'intl', verified: true,
-    url:'http://feeds.bbci.co.uk/news/world/rss.xml',
+    url:'https://feeds.bbci.co.uk/news/world/rss.xml',
     website:'https://bbc.com/news/world', province:'International' },
 
   { id:'reliefweb',    name:'ReliefWeb Nepal',         tier:4, type:'intl', verified: true,

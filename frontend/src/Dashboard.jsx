@@ -527,7 +527,7 @@ export function Dashboard({ articles, loading, lastUpdated, refetch }) {
               ? articles.filter(a => a.province && a.province !== 'National' && a.province !== 'International').length
               : t.id !== 'overview' && t.id !== 'all' ? stats.byCat[t.id] : null;
             const isActive = activeTab === t.id;
-            const tColor = t.id === 'provincial' ? '#f59e0b' : (CAT_COLORS[t.id] || 'var(--blue-600)');
+            const tColor = t.id === 'provincial' ? '#f59e0b' : (CAT_COLORS[t.id] || 'var(--royal)');
             return (
               <button key={t.id} onClick={() => handleTab(t.id)} style={{
                 display:'flex', alignItems:'center', gap:5,
@@ -572,6 +572,7 @@ export function Dashboard({ articles, loading, lastUpdated, refetch }) {
       {activeTab === 'overview'
         ? <OverviewTab articles={articles} loading={loading} stats={stats} />
         : <CategoryNewsTab
+            key={activeTab}
             articles={articles}
             loading={loading}
             category={activeTab}

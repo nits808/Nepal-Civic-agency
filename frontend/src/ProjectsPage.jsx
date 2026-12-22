@@ -17,16 +17,60 @@ const STATUS_META = {
   stalled:      { label:'Stalled / Delayed', color:'#dc2626', bg:'rgba(220,38,38,0.08)' },
 };
 
-export function ProjectsPage() {
+const PROJECT_STOPWORDS = new Set(['nepal', 'project', 'hydropower', 'highway', 'road', 'international', 'airport', 'national', 'development', 'expansion', 'upgrade', 'phase', 'corridor', 'upper', 'lower', 'east', 'west', 'north', 'south']);
+
+function matchProjectArticles(project, articles = []) {
+  if (!Array.isArray(articles) || articles.length === 0) return [];
+  const nameTokens = String(project.name || '')
+    .toLowerCase()
+    .split(/[^a-z0-9\u0900-\u097f]+/)
+    .filter((w) => w.length >= 4 && !PROJECT_STOPWORDS.has(w));
+  if (nameTokens.length === 0) return [];
+
+  const matched = [];
+  for (const a of articles) {
+    const text = `${a.title || ''} ${a.description || ''}`.toLowerCase();
+    const hits = nameTokens.filter((t) => text.includes(t)).length;
+    if (hits >= Math.min(2, nameTokens.length) || (nameTokens.length >= 1 && nameTokens[0].length >= 7 && text.includes(nameTokens[0]))) {
+      matched.push(a);
+    }
+    if (matched.length >= 3) break;
+  }
+  return matched;
+}
+
+export function ProjectsPage({ articles = [] }) {
   const [projects, setProjects] = useState(SEED_PROJECTS);
   const [sourcesUsed, setSourcesUsed] = useState([]);
   const [lastSync, setLastSync] = useState(null);
+  const [syncError, setSyncError] = useState(false);
   const [loadingProjects, setLoadingProjects] = useState(true);
   const [sector,   setSector]   = useState('all');
   const [status,   setStatus]   = useState('all');
   const [priority, setPriority] = useState('all');
   const [search,   setSearch]   = useState('');
   const [selected, setSelected] = useState(null);
+
+  const runSync = async () => {
+    setLoadingProjects(true);
+    setSyncError(false);
+    try {
+      const { projects: liveProjects, sourcesUsed: used } = await fetchProjectsFromSources();
+      if (Array.isArray(liveProjects) && liveProjects.length) {
+        setProjects(mergeProjects(SEED_PROJECTS, liveProjects));
+        setSourcesUsed(used || []);
+        setLastSync(new Date());
+      } else {
+        setSourcesUsed([]);
+        setSyncError(true);
+      }
+    } catch {
+      setSourcesUsed([]);
+      setSyncError(true);
+    } finally {
+      setLoadingProjects(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -37,13 +81,14 @@ export function ProjectsPage() {
         if (Array.isArray(liveProjects) && liveProjects.length) {
           setProjects(mergeProjects(SEED_PROJECTS, liveProjects));
           setSourcesUsed(used || []);
+          setLastSync(new Date());
+        } else {
+          setSyncError(true);
         }
       } catch {
-        // keep seed data
+        if (active) setSyncError(true);
       } finally {
-        if (!active) return;
-        setLastSync(new Date());
-        setLoadingProjects(false);
+        if (active) setLoadingProjects(false);
       }
     })();
     return () => { active = false; };
@@ -85,9 +130,25 @@ export function ProjectsPage() {
   return (
     <div className="page">
       <div className="page-title">🏗️ Nepal National Projects Tracker</div>
-      <div style={{ fontSize:'0.72rem', color:'var(--text-4)', marginTop:4 }}>
-        Sources: {PROJECT_SOURCE_REGISTRY.length} | Live sync: {sourcesUsed.length || 0} |{' '}
-        {loadingProjects ? 'syncing now...' : `Last sync ${lastSync ? lastSync.toLocaleString() : 'recently'}`}
+      <div style={{ fontSize:'0.72rem', color:'var(--text-3)', marginTop:4, display:'flex', alignItems:'center', gap:10, flexWrap:'wrap' }}>
+        <span>
+          Sources: {PROJECT_SOURCE_REGISTRY.length} | Live sync: {sourcesUsed.length || 0} |{' '}
+          {loadingProjects
+            ? 'syncing now...'
+            : lastSync
+              ? `Last sync ${lastSync.toLocaleString()}`
+              : 'Static baseline — external sync unavailable'}
+          {syncError && articles.length > 0 ? ' · Showing live news signals below' : ''}
+        </span>
+        <button
+          type="button"
+          className="chip"
+          onClick={runSync}
+          disabled={loadingProjects}
+          style={{ fontSize:'0.68rem', padding:'2px 10px' }}
+        >
+          ↻ Refresh
+        </button>
       </div>
 
       {/* Summary stats */}
@@ -152,7 +213,7 @@ export function ProjectsPage() {
           </div>
 
           <div style={{ display:'flex', gap:5, flexWrap:'wrap' }}>
-            {['all', 'National Pride', 'Strategic'].map(pr => (
+            {['all', 'National Pride', 'Strategic', 'Standard'].map(pr => (
               <button key={pr} className={`chip ${priority===pr?'on':''}`}
                 onClick={() => setPriority(pr)}
                 style={{ fontSize:'0.68rem', padding:'4px 10px', 
@@ -163,7 +224,7 @@ export function ProjectsPage() {
             ))}
           </div>
 
-          <div style={{ display:'flex', gap:5 }}>
+          <div style={{ display:'flex', gap:5, flexWrap:'wrap' }}>
             {STATUSES.map(st => (
               <button key={st} className={`chip ${status===st?'on':''}`}
                 onClick={() => setStatus(st)}
@@ -291,6 +352,29 @@ export function ProjectsPage() {
                         )}
                     </div>
                   </div>
+                  {(() => {
+                    const related = matchProjectArticles(proj, articles);
+                    if (!related.length) return null;
+                    return (
+                      <div style={{ marginTop: 10, paddingTop: 8, borderTop: '1px dashed var(--border)' }}>
+                        <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-2)', marginBottom: 4 }}>
+                          📰 Live Related Coverage ({related.length})
+                        </div>
+                        {related.map((a) => (
+                          <a
+                            key={a.id}
+                            href={a.link || '#'}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            style={{ display: 'block', fontSize: '0.72rem', color: '#3b82f6', marginBottom: 3, textDecoration: 'none' }}
+                          >
+                            {a.title} <span style={{ color: 'var(--text-3)' }}>· {a.source}</span>
+                          </a>
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
 

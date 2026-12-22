@@ -186,6 +186,10 @@ export default function SourceManager({ feedStatus = {}, onSourceAdded }) {
         })
       });
 
+      const ct = res.headers.get('content-type') || '';
+      if (!ct.includes('application/json')) {
+        throw new Error(`Unexpected response from server (HTTP ${res.status})`);
+      }
       const data = await res.json();
       if (!res.ok || !data.ok) {
         throw new Error(data.error || 'Failed to add source');
@@ -278,7 +282,8 @@ export default function SourceManager({ feedStatus = {}, onSourceAdded }) {
             required
             style={{
               flex: 1,
-              minWidth: 280,
+              minWidth: 0,
+              width: '100%',
               padding: '9px 14px',
               borderRadius: 6,
               border: '1px solid var(--border)',
@@ -399,16 +404,26 @@ export default function SourceManager({ feedStatus = {}, onSourceAdded }) {
 
       {/* ── Tier sections ──────────────────────────────────────── */}
       <div className="sm-tiers">
-        {[1,2,3,4].map(tier => (
-          <TierSection
-            key={tier}
-            tier={tier}
-            feeds={byTier[tier]}
-            feedStatus={feedStatus}
-            search={search}
-            activeType={activeType}
-          />
-        ))}
+        {sourcesList.filter(f => {
+          const ms = !search || f.name.toLowerCase().includes(search.toLowerCase()) || (f.province || '').toLowerCase().includes(search.toLowerCase());
+          const mt = !activeType || f.type === activeType;
+          return ms && mt;
+        }).length === 0 ? (
+          <div className="card" style={{ textAlign:'center', padding:'36px 20px', color:'var(--text-3)' }}>
+            No sources match your search or filter.
+          </div>
+        ) : (
+          [1,2,3,4].map(tier => (
+            <TierSection
+              key={tier}
+              tier={tier}
+              feeds={byTier[tier]}
+              feedStatus={feedStatus}
+              search={search}
+              activeType={activeType}
+            />
+          ))
+        )}
       </div>
     </div>
   );

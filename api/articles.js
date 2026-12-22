@@ -4,16 +4,24 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-  res.setHeader('Cache-Control', 'public, s-maxage=30, stale-while-revalidate=60');
 
   if (req.method === 'OPTIONS') {
-    return res.status(200).end();
+    return res.status(204).end();
   }
 
   // Handle POST /api/articles or /api/articles/lookup (Batch ID Lookup)
   if (req.method === 'POST') {
     try {
-      const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+      let body = req.body;
+      if (typeof body === 'string') {
+        try {
+          body = JSON.parse(body || '{}');
+        } catch {
+          return res.status(400).json({ ok: false, error: 'Invalid JSON body' });
+        }
+      } else {
+        body = body || {};
+      }
       const article_ids = body.article_ids || body.ids;
 
       if (!Array.isArray(article_ids) || article_ids.length === 0) {
@@ -102,7 +110,12 @@ export default async function handler(req, res) {
     }
 
     query += ' ORDER BY date DESC LIMIT ? OFFSET ?';
-    args.push(Math.min(parseInt(limit) || 800, 1200), parseInt(offset) || 0);
+    const parsedLimit = parseInt(limit, 10);
+    const parsedOffset = parseInt(offset, 10);
+    args.push(
+      Math.min(Math.max(Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : 800, 1), 1200),
+      Math.max(Number.isFinite(parsedOffset) ? parsedOffset : 0, 0)
+    );
 
     const [articlesRes, statusRes] = await Promise.all([
       db.execute({ sql: query, args }),
@@ -155,6 +168,7 @@ export default async function handler(req, res) {
       });
     }
 
+    res.setHeader('Cache-Control', 'public, s-maxage=30, stale-while-revalidate=60');
     return res.status(200).json({
       articles: enriched,
       feedStatus: statusMap,

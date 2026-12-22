@@ -1,11 +1,81 @@
 import { createClient } from '@libsql/client';
 
-export const TURSO_DATABASE_URL = process.env.TURSO_DATABASE_URL || 'libsql://ncig-news-nits808.aws-ap-southeast-1.turso.io';
-export const TURSO_AUTH_TOKEN = process.env.TURSO_AUTH_TOKEN || 'eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJhIjoicnciLCJpYXQiOjE3OTUxMDg3NTMsImlkIjoiMDFhMWY0Y2YtZWQxMC03Y2ZmLThmNTYtOTllY2M4N2Q2ZGM3Iiwia2lkIjoiTW13dXhYNmwwTlpXUUNhMHNBbXppSjhnNmJEZGN3NWY4TVRLSjh2c1dyNCIsInJpZCI6ImJkMmU4Y2ViLWEyNzktNGNmOS05YTMyLTQwZDJjMzM1OGE0NyJ9.wbZpv-yg6aAxWuMYUih9rMXHiC0btwg9ZviC2y9aJETZCEpBPTX3U_BHBm6Z4RRwydS4YiwAOkxGY8gvImmOAQ';
+let schemaPromise = null;
+
+export function getTursoConfig() {
+  const url = process.env.TURSO_DATABASE_URL?.trim();
+  const authToken = process.env.TURSO_AUTH_TOKEN?.trim();
+
+  if (!url) {
+    throw new Error('Missing TURSO_DATABASE_URL environment variable');
+  }
+  if (!url.startsWith('file:') && !authToken) {
+    throw new Error('Missing TURSO_AUTH_TOKEN environment variable');
+  }
+  return { url, authToken };
+}
 
 export function getTursoClient() {
+  const { url, authToken } = getTursoConfig();
   return createClient({
-    url: TURSO_DATABASE_URL,
-    authToken: TURSO_AUTH_TOKEN,
+    url,
+    ...(authToken ? { authToken } : {}),
   });
+}
+
+export async function ensureSchema(client) {
+  if (schemaPromise) return schemaPromise;
+  schemaPromise = (async () => {
+    await client.execute(`
+      CREATE TABLE IF NOT EXISTS articles (
+        id          TEXT PRIMARY KEY,
+        title       TEXT NOT NULL,
+        link        TEXT,
+        description TEXT,
+        category    TEXT DEFAULT 'politics',
+        district    TEXT DEFAULT 'Kathmandu',
+        province    TEXT DEFAULT 'Bagmati',
+        date        TEXT,
+        source      TEXT,
+        feed_id     TEXT,
+        feed_type   TEXT DEFAULT 'media',
+        image_url   TEXT,
+        og_image    TEXT,
+        fetched_at  TEXT DEFAULT (datetime('now'))
+      )
+    `);
+    await client.execute(`
+      CREATE TABLE IF NOT EXISTS feed_status (
+        feed_id    TEXT PRIMARY KEY,
+        name       TEXT,
+        type       TEXT,
+        ok         INTEGER DEFAULT 0,
+        count      INTEGER DEFAULT 0,
+        last_fetch TEXT DEFAULT (datetime('now')),
+        error      TEXT
+      )
+    `);
+    await client.execute(`
+      CREATE TABLE IF NOT EXISTS sources (
+        id         TEXT PRIMARY KEY,
+        name       TEXT NOT NULL,
+        type       TEXT DEFAULT 'media',
+        tier       INTEGER DEFAULT 4,
+        province   TEXT DEFAULT 'National',
+        url        TEXT NOT NULL,
+        fb         TEXT,
+        website    TEXT,
+        verified   INTEGER DEFAULT 0,
+        status     TEXT DEFAULT 'active',
+        created_at TEXT DEFAULT (datetime('now'))
+      )
+    `);
+    await client.execute('CREATE INDEX IF NOT EXISTS idx_articles_date ON articles(date DESC)');
+    await client.execute('CREATE INDEX IF NOT EXISTS idx_articles_cat ON articles(category)');
+    await client.execute('CREATE INDEX IF NOT EXISTS idx_articles_prov ON articles(province)');
+  })().catch((err) => {
+    schemaPromise = null;
+    throw err;
+  });
+  return schemaPromise;
 }

@@ -1,49 +1,53 @@
+import { safeFetch } from './lib/safeFetch.js';
+
+const ALLOWED_RSS_CT = /(xml|rss|atom|json|text\/plain)/i;
+const MAX_BODY_BYTES = 2 * 1024 * 1024;
+
 export default async function handler(req, res) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+
+  if (req.method === 'OPTIONS') {
+    return res.status(204).end();
+  }
+
   try {
-    const target = req.query.url;
+    const target = req.query?.url;
     if (!target) {
-      return res.status(400).send("Missing url parameter");
+      return res.status(400).send('Missing url parameter');
     }
 
-    let parsed;
-    try {
-      parsed = new URL(target);
-    } catch {
-      return res.status(400).send("Invalid URL");
-    }
-
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-      return res.status(403).send("Forbidden protocol");
-    }
-
-    const host = parsed.hostname.toLowerCase();
-    if (
-      host === "localhost" ||
-      host === "127.0.0.1" ||
-      host === "::1" ||
-      host.startsWith("10.") ||
-      host.startsWith("192.168.") ||
-      host.startsWith("169.254.") ||
-      /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(host)
-    ) {
-      return res.status(403).send("Access to private network denied");
-    }
-
-    const fetchRes = await fetch(target, {
-      headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; NCIG-Bot/3.0)",
+    const fetchRes = await safeFetch(
+      target,
+      {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (compatible; NCIG-Bot/4.0)',
+          Accept: 'application/rss+xml, application/xml, text/xml, application/atom+xml, application/json, text/plain;q=0.8',
+        },
+        signal: AbortSignal.timeout(8000),
       },
-      signal: AbortSignal.timeout(8000),
-    });
+      { maxRedirects: 3, maxBytes: MAX_BODY_BYTES }
+    );
+
+    const contentType = fetchRes.headers.get('content-type') || 'application/xml';
+    if (!ALLOWED_RSS_CT.test(contentType)) {
+      await fetchRes.body?.cancel().catch(() => {});
+      return res.status(415).send('Unsupported upstream content type');
+    }
 
     const arrayBuffer = await fetchRes.arrayBuffer();
+    if (arrayBuffer.byteLength > MAX_BODY_BYTES) {
+      return res.status(413).send('Upstream response too large');
+    }
     const buffer = Buffer.from(arrayBuffer);
 
-    res.setHeader("Content-Type", fetchRes.headers.get("content-type") || "application/xml");
-    res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Cache-Control", "public, s-maxage=300, stale-while-revalidate=600");
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600');
     return res.status(fetchRes.status).send(buffer);
   } catch (err) {
-    return res.status(500).send(`Proxy Error: ${err.message}`);
+    const msg = err?.message || 'Proxy Error';
+    const code = /invalid url/i.test(msg) ? 400 : /forbidden|denied/i.test(msg) ? 403 : 502;
+    return res.status(code).send(`Proxy Error: ${msg}`);
   }
 }

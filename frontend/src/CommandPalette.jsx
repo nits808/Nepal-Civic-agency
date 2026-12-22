@@ -103,15 +103,19 @@ export default function CommandPalette({ articles = [], setPage, isOpen, onClose
   }, [query, articles]);
 
   /* Reset cursor when results change */
-  useEffect(() => setCursor(0), [results]);
+  useEffect(() => {
+    setCursor(results.length > 0 ? 0 : -1);
+  }, [results]);
 
   /* Scroll active item into view */
   useEffect(() => {
+    if (cursor < 0) return;
     const el = listRef.current?.children[cursor];
     el?.scrollIntoView({ block: 'nearest' });
   }, [cursor]);
 
   const selectItem = useCallback((item) => {
+    if (!item) return;
     if (item.type === 'page') {
       setPage(item.id);
     } else if (item.type === 'article') {
@@ -122,11 +126,27 @@ export default function CommandPalette({ articles = [], setPage, isOpen, onClose
   }, [setPage, onOpenArticle, onClose]);
 
   const handleKey = useCallback((e) => {
-    if (e.key === 'ArrowDown') { e.preventDefault(); setCursor(c => Math.min(c + 1, results.length - 1)); }
-    if (e.key === 'ArrowUp')   { e.preventDefault(); setCursor(c => Math.max(c - 1, 0)); }
-    if (e.key === 'Enter'  && results[cursor]) selectItem(results[cursor]);
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (results.length > 0) setCursor(c => Math.min(c + 1, results.length - 1));
+    }
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (results.length > 0) setCursor(c => Math.max(c - 1, 0));
+    }
+    if (e.key === 'Enter' && cursor >= 0 && results[cursor]) selectItem(results[cursor]);
     if (e.key === 'Escape') onClose();
   }, [cursor, results, selectItem, onClose]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onGlobalKey = (e) => {
+      if (document.activeElement === inputRef.current) return;
+      handleKey(e);
+    };
+    window.addEventListener('keydown', onGlobalKey);
+    return () => window.removeEventListener('keydown', onGlobalKey);
+  }, [isOpen, handleKey]);
 
   if (!isOpen) return null;
 

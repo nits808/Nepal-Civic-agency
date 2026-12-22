@@ -54,7 +54,7 @@ const SENTIMENT_LEXICON = {
   'free health':        +3, 'immunization':     +3,
 
   // ── ENVIRONMENT ──────────────────────────────────────────
-  'deforestation':      -4, 'glacier melt':     -4, 'pollution':      -3,
+  'deforestation':      -4, 'glacier melt':     -4,
   'soil erosion':       -3, 'encroachment':     -3, 'poaching':       -3,
   'climate change':     -2, 'drought':          -3,
   'afforestation':      +3, 'national park':    +2, 'conservation':   +3,
@@ -188,7 +188,19 @@ export function scoreArticle(article) {
 
 export function computeSentimentReport(articles) {
   if (!articles || articles.length === 0) {
-    return { overall: 0, label: 'No Data', byCategory: {}, byProvince: {}, trend: [], topNegative: [], topPositive: [] };
+    return {
+      overall: 0,
+      label: { label: 'No Data', emoji: '⚪', color: '#94a3b8' },
+      totalArticles: 0,
+      scoredArticles: 0,
+      byCategory: {},
+      byProvince: {},
+      trend: [],
+      topNegative: [],
+      topPositive: [],
+      topKeywords: [],
+      generatedAt: new Date().toISOString(),
+    };
   }
 
   const scored = articles.map(a => ({ ...a, sentiment: scoreArticle(a) }));
@@ -196,7 +208,8 @@ export function computeSentimentReport(articles) {
   // ── Overall Nepal Civic Mood Score (weighted by recency) ──
   let weightedSum = 0, weightTotal = 0;
   for (const a of scored) {
-    const ageH = (Date.now() - new Date(a.date || 0).getTime()) / 3_600_000;
+    const rawAgeH = (Date.now() - new Date(a.date || 0).getTime()) / 3_600_000;
+    const ageH = Number.isFinite(rawAgeH) ? Math.max(0, rawAgeH) : 72;
     const recencyWeight = Math.max(0.2, 1 - ageH / 72); // full weight <72h, fades to 0.2
     weightedSum   += a.sentiment.score * recencyWeight;
     weightTotal   += recencyWeight;
@@ -240,7 +253,8 @@ export function computeSentimentReport(articles) {
     scores: [], count: 0,
   }));
   for (const a of scored) {
-    const ageH = Math.floor((now - new Date(a.date || 0).getTime()) / 3_600_000);
+    const rawAgeH = Math.floor((now - new Date(a.date || 0).getTime()) / 3_600_000);
+    const ageH = Number.isFinite(rawAgeH) ? Math.max(0, rawAgeH) : 99;
     if (ageH < 24) {
       const bucketIdx = 23 - ageH;
       if (buckets[bucketIdx]) { buckets[bucketIdx].scores.push(a.sentiment.score); buckets[bucketIdx].count++; }

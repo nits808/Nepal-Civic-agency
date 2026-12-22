@@ -46,7 +46,7 @@ function srcInitials(source = '') {
 }
 
 // ── Ticker item display ──────────────────────────────────────
-function TickerItem({ article, onClick }) {
+function TickerItem({ article, onClick, isDuplicate = false }) {
   const urgent = isUrgent(article);
   const initials = srcInitials(article.source);
   const verified = isSourceVerified(article.source);
@@ -55,8 +55,13 @@ function TickerItem({ article, onClick }) {
       className={`ticker-item ${urgent ? 'ticker-urgent' : ''}`}
       onClick={() => onClick(article)}
       role="button"
-      tabIndex={0}
-      onKeyDown={e => e.key === 'Enter' && onClick(article)}
+      tabIndex={isDuplicate ? -1 : 0}
+      onKeyDown={e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onClick(article);
+        }
+      }}
     >
       <span className="ticker-src-badge">
         {initials}
@@ -74,36 +79,16 @@ function TickerItem({ article, onClick }) {
 export default function BreakingTicker({ articles }) {
   const [visible, setVisible] = useState(true);
   const [paused, setPaused] = useState(false);
-  const [hasPlayed, setHasPlayed] = useState(false);
   const [activeArticle, setActiveArticle] = useState(null);
   const scrollRef = useRef(null);
 
-  // Show top 15 breaking articles (up from 5)
+  // Show top 15 breaking articles
   const breaking = articles
     .filter(isBreaking)
     .slice(0, 15);
 
-  // Play subtle Web Audio beep on first breaking detection
-  useEffect(() => {
-    if (breaking.length > 0 && !hasPlayed) {
-      setHasPlayed(true);
-      try {
-        const ctx = new (window.AudioContext || window.webkitAudioContext)();
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.frequency.setValueAtTime(880, ctx.currentTime);
-        gain.gain.setValueAtTime(0.06, ctx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.5);
-        osc.start(ctx.currentTime);
-        osc.stop(ctx.currentTime + 0.5);
-      } catch (_) { /* audio not available */ }
-    }
-  }, [breaking.length, hasPlayed]);
-
   const handleArticleClick = useCallback((article) => {
-    setActiveArticle(a => a?.link === article.link ? null : article);
+    setActiveArticle(a => (a?.id && article?.id ? a.id === article.id : a?.link === article.link) ? null : article);
   }, []);
 
   if (!visible || breaking.length === 0) return null;
@@ -132,6 +117,7 @@ export default function BreakingTicker({ articles }) {
                   <TickerItem
                     key={`${pass}-${i}`}
                     article={a}
+                    isDuplicate={pass === 1}
                     onClick={handleArticleClick}
                   />
                 ))}

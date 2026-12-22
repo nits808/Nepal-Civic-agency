@@ -3,6 +3,8 @@
 // Runs server-side: no CORS issues, can fetch og:image from pages
 // ═══════════════════════════════════════════════════════════════
 
+import crypto from 'node:crypto';
+
 const KEYWORDS = {
   disaster:    ['flood','earthquake','landslide','disaster','fire','cyclone','rescue','emergency','killed','damage','warning','death','casualty','avalanche'],
   health:      ['health','hospital','disease','covid','vaccine','medical','doctor','patient','dengue','cholera','virus','outbreak'],
@@ -24,33 +26,44 @@ const DIST_MAP = {
   'Biratnagar':'Province No. 1','Morang':'Province No. 1','Jhapa':'Province No. 1','Sunsari':'Province No. 1','Dhankuta':'Province No. 1',
   'Ilam':'Province No. 1','Taplejung':'Province No. 1','Sankhuwasabha':'Province No. 1',
   'Janakpur':'Madhesh','Birgunj':'Madhesh','Parsa':'Madhesh','Dhanusha':'Madhesh','Mahottari':'Madhesh','Sarlahi':'Madhesh',
-  'Rautahat':'Madhesh','Bara':'Madhesh','Saptari':'Madhesh',
+  'Rautahat':'Madhesh','Bara':'Madhesh','Saptari':'Madhesh','Siraha':'Madhesh',
   'Pokhara':'Gandaki','Kaski':'Gandaki','Mustang':'Gandaki','Lamjung':'Gandaki','Gorkha':'Gandaki',
-  'Butwal':'Lumbini','Rupandehi':'Lumbini','Nepalgunj':'Lumbini','Banke':'Lumbini','Dang':'Lumbini',
-  'Surkhet':'Karnali','Jumla':'Karnali','Dolpa':'Karnali','Humla':'Karnali','Jajarkot':'Karnali',
+  'Butwal':'Lumbini','Rupandehi':'Lumbini','Nepalgunj':'Lumbini','Banke':'Lumbini','Dang':'Lumbini','Rukum East':'Lumbini',
+  'Surkhet':'Karnali','Jumla':'Karnali','Dolpa':'Karnali','Humla':'Karnali','Jajarkot':'Karnali','Rukum West':'Karnali',
   'Dhangadhi':'Sudurpashchim','Kailali':'Sudurpashchim','Kanchanpur':'Sudurpashchim','Doti':'Sudurpashchim',
 };
 
 export function classify(text) {
-  const t = text.toLowerCase();
+  const t = String(text || '').toLowerCase();
   let best = 'politics', max = 0;
   for (const [cat, kws] of Object.entries(KEYWORDS)) {
-    const hits = kws.filter(k => t.includes(k)).length;
+    const hits = kws.filter(k => t.includes(k.toLowerCase())).length;
     if (hits > max) { max = hits; best = cat; }
   }
   return best;
 }
 
 export function geoTag(text) {
+  const s = String(text || '');
   for (const [dist, prov] of Object.entries(DIST_MAP)) {
-    if (text.includes(dist)) return { district: dist, province: prov };
+    if (s.includes(dist)) {
+      const canonicalDist = dist === 'Janakpur' ? 'Dhanusha'
+        : dist === 'Birgunj' ? 'Parsa'
+        : dist === 'Biratnagar' ? 'Morang'
+        : dist === 'Pokhara' ? 'Kaski'
+        : dist === 'Butwal' ? 'Rupandehi'
+        : dist === 'Nepalgunj' ? 'Banke'
+        : dist === 'Dhangadhi' ? 'Kailali'
+        : dist;
+      return { district: canonicalDist, province: prov };
+    }
   }
-  if (text.includes('Koshi') || text.includes('Province 1')) return { district:'Morang', province:'Province No. 1' };
-  if (text.includes('Madhesh') || text.includes('Terai')) return { district:'Janakpur', province:'Madhesh' };
-  if (text.includes('Lumbini')) return { district:'Rupandehi', province:'Lumbini' };
-  if (text.includes('Gandaki')) return { district:'Kaski', province:'Gandaki' };
-  if (text.includes('Karnali')) return { district:'Surkhet', province:'Karnali' };
-  if (text.includes('Sudurpashchim') || text.includes('Far West')) return { district:'Kailali', province:'Sudurpashchim' };
+  if (s.includes('Koshi') || s.includes('Province 1')) return { district:'Morang', province:'Province No. 1' };
+  if (s.includes('Madhesh') || s.includes('Terai')) return { district:'Dhanusha', province:'Madhesh' };
+  if (s.includes('Lumbini')) return { district:'Rupandehi', province:'Lumbini' };
+  if (s.includes('Gandaki')) return { district:'Kaski', province:'Gandaki' };
+  if (s.includes('Karnali')) return { district:'Surkhet', province:'Karnali' };
+  if (s.includes('Sudurpashchim') || s.includes('Far West')) return { district:'Kailali', province:'Sudurpashchim' };
   return { district:'Kathmandu', province:'Bagmati' };
 }
 
@@ -176,8 +189,10 @@ export function parseRSSText(xmlText, feed) {
       const cat = classify(combined);
       const geo = geoTag(combined);
 
+      const stableId = crypto.createHash('md5').update(link || title).digest('hex');
+
       results.push({
-        id: `${feed.id}-${i}`,
+        id: stableId,
         title,
         link,
         description: desc,

@@ -14,22 +14,54 @@ export class ErrorBoundary extends React.Component {
     console.error('Caught by ErrorBoundary:', error, errorInfo);
   }
 
+  resetError = () => {
+    this.setState({ hasError: false, error: null });
+    this.props.onReset?.();
+  };
+
   render() {
     if (this.state.hasError) {
       return (
-        <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-1)' }}>
-          <h2 style={{ color: 'var(--accent-red)' }}>Oops, something went wrong</h2>
-          <p>We encountered an unexpected error loading this module.</p>
-          <pre style={{ textAlign: 'left', background: 'var(--surface-2)', padding: '1rem', borderRadius: '8px', overflowX: 'auto', fontSize: '0.8rem' }}>
+        <div
+          role="alert"
+          style={{
+            padding: '2rem',
+            textAlign: 'center',
+            color: 'var(--text-1)',
+            background: 'var(--bg-surface)',
+            border: '1px solid var(--border)',
+            borderRadius: '12px',
+            margin: '1rem',
+          }}
+        >
+          <h2 style={{ color: '#ef4444', marginBottom: '0.5rem' }}>Oops, something went wrong</h2>
+          <p style={{ color: 'var(--text-2)', marginBottom: '1rem' }}>
+            We encountered an unexpected error loading this module.
+          </p>
+          <pre
+            style={{
+              textAlign: 'left',
+              background: 'var(--bg-raised)',
+              color: 'var(--text-2)',
+              border: '1px solid var(--border)',
+              padding: '1rem',
+              borderRadius: '8px',
+              overflowX: 'auto',
+              fontSize: '0.8rem',
+              maxWidth: '720px',
+              margin: '0 auto 1rem',
+            }}
+          >
             {this.state.error?.toString()}
           </pre>
-          <button 
-            className="action-btn" 
-            style={{ marginTop: '1rem' }}
-            onClick={() => window.location.reload()}
-          >
-            Reload Default Dashboard
-          </button>
+          <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-primary" onClick={this.resetError}>
+              Try Again
+            </button>
+            <button type="button" className="btn" onClick={() => window.location.reload()}>
+              Reload App
+            </button>
+          </div>
         </div>
       );
     }

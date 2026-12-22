@@ -10,6 +10,7 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=4000
+      - TURSO_DATABASE_URL=file:/app/data/ncig.db
       - FRONTEND_ORIGIN=http://localhost:5173
     volumes:
       - ncig-db-data:/app/data

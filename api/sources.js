@@ -1,5 +1,15 @@
 import { getTursoClient } from './lib/turso.js';
+import { safeFetch } from './lib/safeFetch.js';
 import crypto from 'crypto';
+
+function isAdminAuthorized(req) {
+  const secret = process.env.ADMIN_API_KEY || process.env.NCIG_API_KEY;
+  if (!secret) return false;
+  const headerKey = req.headers?.['x-api-key'];
+  const authHeader = req.headers?.authorization || '';
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  return headerKey === secret || bearer === secret;
+}
 
 function cleanText(str) {
   if (!str) return '';
@@ -44,10 +54,10 @@ function getTimeAgo(isoDate) {
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-API-Key');
 
   if (req.method === 'OPTIONS') {
-    return res.status(200).end();
+    return res.status(204).end();
   }
 
   const db = getTursoClient();
@@ -62,8 +72,15 @@ export default async function handler(req, res) {
   }
 
   if (req.method === 'POST') {
+    if (!isAdminAuthorized(req)) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
     try {
-      const { url, name, province = 'National', type = 'media', tier = 4 } = req.body || {};
+      let body = req.body;
+      if (typeof body === 'string') {
+        try { body = JSON.parse(body || '{}'); } catch { return res.status(400).json({ error: 'Invalid JSON body' }); }
+      }
+      const { url, name, province = 'National', type = 'media', tier = 4 } = body || {};
       if (!url) return res.status(400).json({ error: 'URL required' });
 
       let finalUrl = url.trim();
@@ -92,7 +109,7 @@ export default async function handler(req, res) {
         detectedType = 'tv';
         if (!finalUrl.includes('videos.xml')) {
           try {
-            const ytRes = await fetch(finalUrl, {
+            const ytRes = await safeFetch(finalUrl, {
               headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
               signal: AbortSignal.timeout(6000)
             });
@@ -125,7 +142,7 @@ export default async function handler(req, res) {
           let discoveredFeed = false;
           for (const path of ['/feed', '/rss', '/feed.xml', '/rss.xml', '/s/rss']) {
             try {
-              const testRss = await fetch(`${homepage}${path}`, {
+              const testRss = await safeFetch(`${homepage}${path}`, {
                 headers: { 'User-Agent': 'Mozilla/5.0' },
                 signal: AbortSignal.timeout(3000)
               });
@@ -150,7 +167,7 @@ export default async function handler(req, res) {
         try { sourceName = new URL(finalUrl).hostname.replace(/^www\./, ''); } catch (e) { sourceName = 'New Source'; }
       }
 
-      const id = `src_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+      const id = `src_${crypto.createHash('md5').update(finalUrl.toLowerCase()).digest('hex').slice(0, 12)}`;
 
       // Save source to Turso
       await db.execute({
@@ -170,7 +187,7 @@ export default async function handler(req, res) {
       // 4. Immediately Ingest Articles for this source on the spot
       let ingestedCount = 0;
       try {
-        const feedRes = await fetch(finalUrl, {
+        const feedRes = await safeFetch(finalUrl, {
           headers: {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko)',
             'Accept': 'application/rss+xml, application/xml, text/xml, */*'

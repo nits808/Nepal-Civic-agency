@@ -8,6 +8,16 @@ import EarthquakeWidget from './EarthquakeWidget.jsx';
 import { NewArticleToast, BackendStatus } from './UIComponents.jsx';
 import CommandPalette from './CommandPalette.jsx';
 import { ErrorBoundary } from './ErrorBoundary.jsx';
+import { useModal } from './ModalContext.jsx';
+
+function SidebarClock() {
+  const [clock, setClock] = useState(new Date());
+  useEffect(() => {
+    const t = setInterval(() => setClock(new Date()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  return <div className="logo-sub">v4.0&nbsp;&middot;&nbsp;{clock.toLocaleTimeString('en-US')}</div>;
+}
 
 const DashboardPage = lazy(() =>
   import('./Dashboard.jsx').then((m) => ({ default: m.Dashboard }))
@@ -72,20 +82,45 @@ function getInitialSidebar() {
   return typeof window !== 'undefined' && window.innerWidth > 768;
 }
 
+const VALID_PAGES = new Set(NAV.map(n => n.id));
+
+function getInitialPage() {
+  if (typeof window === 'undefined') return 'front';
+  const hash = window.location.hash.replace(/^#\/?/, '').trim();
+  return VALID_PAGES.has(hash) ? hash : 'front';
+}
+
 export default function App() {
-  const [page, setPage] = useState('front');
+  const [page, setPage] = useState(getInitialPage);
+  const { openModal } = useModal();
   const {
     articles, loading, isRefreshing, feedStatus, lastUpdated, refetch,
     progress, connectedFeeds, govFeeds, mediaFeeds, intlFeeds, totalFeeds,
     backendOnline, wsConnected, newArticleToast,
   } = useNews();
 
-  const [clock,          setClock]          = useState(new Date());
   const [theme,          setTheme]          = useState(getInitialTheme);
   const [toastVisible,   setToastVisible]   = useState(false);
   const [sidebarOpen,    setSidebarOpen]    = useState(getInitialSidebar); // desktop collapse
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);             // mobile drawer
   const [cmdOpen,        setCmdOpen]        = useState(false);
+
+  // Sync URL hash for back/forward & shareable panel links
+  useEffect(() => {
+    const onHash = () => {
+      const h = window.location.hash.replace(/^#\/?/, '').trim();
+      if (VALID_PAGES.has(h)) setPage(h);
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  useEffect(() => {
+    const targetHash = `#/${page}`;
+    if (window.location.hash !== targetHash) {
+      window.history.replaceState(null, '', targetHash);
+    }
+  }, [page]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -114,11 +149,6 @@ export default function App() {
 
   useEffect(() => { if (newArticleToast) setToastVisible(true); }, [newArticleToast]);
 
-  useEffect(() => {
-    const t = setInterval(() => setClock(new Date()), 1000);
-    return () => clearInterval(t);
-  }, []);
-
   const toggleTheme     = useCallback(() => setTheme(t => t === 'dark' ? 'light' : 'dark'), []);
   const toggleSidebar   = useCallback(() => setSidebarOpen(o => !o), []);
   const openMobileMenu  = useCallback(() => setMobileMenuOpen(true), []);
@@ -138,7 +168,7 @@ export default function App() {
       case 'dashboard': return <DashboardPage articles={articles} loading={loading} lastUpdated={lastUpdated} refetch={refetch} progress={progress} totalFeeds={totalFeeds} />;
       case 'sources':   return <SourceManager feedStatus={feedStatus} onSourceAdded={refetch} />;
       case 'map':       return <MapPage articles={articles} />;
-      case 'projects':  return <ProjectsPage />;
+      case 'projects':  return <ProjectsPage articles={articles} />;
       case 'analytics': return <AnalyticsPage articles={articles} feedStatus={feedStatus} />;
       case 'sentiment': return <SentimentPage articles={articles} />;
       case 'explorer':  return <ExplorerPage articles={articles} />;
@@ -153,7 +183,7 @@ export default function App() {
       <div className="sidebar-logo">
         <img className="logo-flag" src="/nepal-flag.svg" alt="Nepal Flag" />
         <div className="logo-text">Civic Intelligence Graph</div>
-        <div className="logo-sub">v4.0&nbsp;&middot;&nbsp;{clock.toLocaleTimeString('en-US')}</div>
+        <SidebarClock />
       </div>
 
       <div style={{ padding: '6px 12px', borderBottom: '1px solid var(--border)' }}>
@@ -241,7 +271,7 @@ export default function App() {
   return (
     <>
       <FmRadioWidget />
-      <CommandPalette articles={articles} setPage={setPage} isOpen={cmdOpen} onClose={() => setCmdOpen(false)} />
+      <CommandPalette articles={articles} setPage={navigate} isOpen={cmdOpen} onClose={() => setCmdOpen(false)} onOpenArticle={openModal} />
 
       {toastVisible && newArticleToast && (
         <NewArticleToast toast={newArticleToast} onDismiss={() => setToastVisible(false)} />
@@ -356,20 +386,32 @@ export default function App() {
             </div>
 
             <button className="topbar-icon-btn" title="Refresh" onClick={refetch}>🔄</button>
-            <button className="topbar-icon-btn" title="Alerts">
+            <button
+              className="topbar-icon-btn"
+              title="Disaster Alerts"
+              aria-label="Open disaster alerts on map"
+              onClick={() => navigate('map')}
+            >
               🔔
               {!loading && articles.filter(a => a.category === 'disaster').length > 0 &&
                 <span className="badge-dot" />}
             </button>
-            <button className="theme-toggle-btn desktop-only" onClick={toggleTheme}>
+            <button className="theme-toggle-btn desktop-only" onClick={toggleTheme} aria-label="Toggle theme">
               {theme === 'dark' ? '☀️' : '🌙'}
             </button>
-            <button className="topbar-icon-btn" title="Nepal">🇳🇵</button>
+            <button
+              className="topbar-icon-btn"
+              title="Go to Front Page"
+              aria-label="Go to Front Page"
+              onClick={() => navigate('front')}
+            >
+              🇳🇵
+            </button>
           </header>
 
           <main className="main">
             <div className="page-transition">
-              <ErrorBoundary>
+              <ErrorBoundary key={page} onReset={() => navigate('dashboard')}>
                 <Suspense fallback={<PageLoader />}>
                   {renderPage()}
                 </Suspense>

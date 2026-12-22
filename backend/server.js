@@ -54,9 +54,11 @@ app.use(express.json());
 app.get('/api/articles', async (req, res) => {
   const { limit = 200, offset = 0, category, province, search } = req.query;
   try {
+    const parsedLimit = parseInt(limit, 10);
+    const parsedOffset = parseInt(offset, 10);
     const articles = await queryArticles({
-      limit: Math.min(parseInt(limit), 500),
-      offset: parseInt(offset),
+      limit: Math.min(Math.max(Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : 200, 1), 1000),
+      offset: Math.max(Number.isFinite(parsedOffset) ? parsedOffset : 0, 0),
       category: category || undefined,
       province: province || undefined,
       search: search || undefined,
@@ -86,7 +88,19 @@ app.get('/api/articles', async (req, res) => {
       ? clusterAndFlatten(enriched)
       : enriched;
 
-    const feedStatus = await getFeedStatuses();
+    const rawFeedStatus = await getFeedStatuses();
+    const feedStatus = {};
+    for (const r of rawFeedStatus) {
+      const key = r.feed_id || r.id;
+      if (key) {
+        feedStatus[key] = {
+          ok: r.ok === 1 || r.ok === true || (r.article_count || 0) > 0,
+          count: r.article_count || 0,
+          name: r.feed_name || r.name,
+          type: r.feed_type || r.type,
+        };
+      }
+    }
 
     res.json({
       articles: clustered,
@@ -226,8 +240,14 @@ app.get('/api/clusters', async (req, res) => {
   }
 });
 
-// POST /api/fetch — manually trigger a fetch cycle
+// POST /api/fetch — manually trigger a fetch cycle (auth-gated)
 app.post('/api/fetch', async (req, res) => {
+  const secret = process.env.ADMIN_API_KEY || process.env.NCIG_API_KEY;
+  const headerKey = req.headers['x-api-key'];
+  const bearer = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  if (!secret || (headerKey !== secret && bearer !== secret)) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
   res.json({ message: 'Fetch cycle started', timestamp: new Date().toISOString() });
   // Run in background
   fetchAllFeeds(wss).catch(console.error);
@@ -238,6 +258,7 @@ app.get('/api/health', (req, res) => {
     status: 'ok',
     service: 'ncig-backend',
     version: '1.0.0',
+    wsEnabled: true,
     connectedClients,
     timestamp: new Date().toISOString(),
   });
@@ -261,11 +282,11 @@ app.get('/api/sentiment', async (req, res) => {
 
 // ── Cron Jobs ────────────────────────────────────────────────
 
-// Fetch all feeds every 90 seconds (node-cron 6-field: s m h dom mon dow)
-cron.schedule('*/90 * * * * *', async () => {
+// Fetch all feeds every 90 seconds (setInterval avoids invalid node-cron */90)
+setInterval(async () => {
   console.log('[Cron] 90s tick — fetching all feeds…');
   await fetchAllFeeds(wss);
-}, { scheduled: true });
+}, 90_000).unref();
 
 // Enrich articles with og:images every 3 minutes
 cron.schedule('*/3 * * * *', async () => {

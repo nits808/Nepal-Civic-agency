@@ -5,7 +5,7 @@ import { ANALYTICS_API_BASE_URL } from './config.js';
 const BACKEND = ANALYTICS_API_BASE_URL;
 
 function escapeHtml(str) {
-  return str
+  return String(str || '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -16,7 +16,7 @@ function escapeHtml(str) {
 function MdText({ text }) {
   return (
     <div>
-      {text.split('\n').map((line, i) => {
+      {String(text || '').split('\n').map((line, i) => {
         const escaped = escapeHtml(line);
         const formatted = escaped
           .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
@@ -33,10 +33,41 @@ function MdText({ text }) {
   );
 }
 
-export function ChatPage({ articles }) {
+function formatDate(d) {
+  const dt = new Date(d);
+  return Number.isNaN(dt.getTime()) ? 'recent' : dt.toLocaleDateString();
+}
+
+function searchClientArticles(articles, query) {
+  const list = Array.isArray(articles) ? articles : [];
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  if (q === 'latest news' || q === 'latest') {
+    return list.slice(0, 8);
+  }
+  const tokens = q.split(/\s+/).filter((t) => t.length >= 2);
+  if (!tokens.length) tokens.push(q);
+
+  return list
+    .map((a) => {
+      const hay = `${a.title || ''} ${a.description || ''} ${a.category || ''} ${a.source || ''} ${a.province || ''} ${a.district || ''}`.toLowerCase();
+      let score = 0;
+      if (hay.includes(q)) score += 3;
+      for (const tok of tokens) {
+        if (hay.includes(tok)) score += 1;
+      }
+      return { a, score };
+    })
+    .filter((x) => x.score > 0)
+    .sort((x, y) => y.score - x.score)
+    .slice(0, 8)
+    .map((x) => x.a);
+}
+
+export function ChatPage({ articles = [] }) {
   const [msgs, setMsgs] = useState([{
     role: 'bot',
-    text: `👋 नमस्ते! I'm the Nepal Civic Intelligence Assistant.\n\nI am connected to the backend full-text search engine. Ask me anything:\n• "Latest news"\n• "भ्रष्टाचार"\n• "Earthquake updates"\n• "Health news Nepal"`
+    text: `👋 नमस्ते! I'm the Nepal Civic Intelligence Assistant.\n\nAsk me anything about live Nepal news:\n• "Latest news"\n• "भ्रष्टाचार"\n• "Disaster reports"\n• "News in Kathmandu"\n• "Health updates"`,
   }]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -44,45 +75,69 @@ export function ChatPage({ articles }) {
 
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [msgs, loading]);
 
-  const sugs = ['भ्रष्टाचार', 'Disaster reports', 'News in Kathmandu', 'Health updates', 'Economic news'];
+  const sugs = ['Latest news', 'भ्रष्टाचार', 'Disaster reports', 'News in Kathmandu', 'Health updates', 'Economic news'];
 
   const send = async (q) => {
-    const text = q || input;
-    if (!text.trim() || loading) return;
+    const text = (q ?? input).trim();
+    if (!text || loading) return;
     setInput('');
-    setMsgs(prev => [...prev, { role: 'user', text }]);
+    setMsgs((prev) => [...prev, { role: 'user', text }]);
     setLoading(true);
 
-    try {
-      const res = await fetch(`${BACKEND}/api/search?q=${encodeURIComponent(text)}`);
-      const data = await res.json();
-      
-      let reply = '';
-      if (!data.results || data.results.length === 0) {
-        reply = `I searched the database but found nothing for **"${text}"**.\n\nTry asking:\n• "Latest news"\n• A topic: *health, economy, politics*\n• Nepali keywords: *भूकम्प, बाढी*`;
-      } else {
-        reply = `**🔍 Results for "${text}"** (${data.total} found)\n\n` +
-          data.results.slice(0, 6).map((a,i) => {
-            const icon = CAT_ICONS[a.category] || '📰';
-            return `${i+1}. **${a.title}**\n   ${icon} ${a.category} • ${a.source} • ${new Date(a.date).toLocaleDateString()}`;
-          }).join('\n\n');
-      }
+    let results = [];
+    let total = 0;
+    let usedLocal = false;
 
-      setMsgs(prev => [...prev, { role: 'bot', text: reply }]);
-    } catch (err) {
-      setMsgs(prev => [...prev, { role: 'bot', text: 'Error connecting to the search backend.' }]);
-    } finally {
-      setLoading(false);
+    try {
+      const res = await fetch(`${BACKEND}/api/search?q=${encodeURIComponent(text)}`, {
+        signal: AbortSignal.timeout(4000),
+      });
+      const ct = res.headers.get('content-type') || '';
+      if (res.ok && ct.includes('application/json')) {
+        const data = await res.json();
+        if (Array.isArray(data.results)) {
+          results = data.results;
+          total = data.total ?? results.length;
+        }
+      } else {
+        usedLocal = true;
+      }
+    } catch {
+      usedLocal = true;
     }
+
+    if (usedLocal || results.length === 0) {
+      const localMatches = searchClientArticles(articles, text);
+      if (localMatches.length > 0) {
+        results = localMatches;
+        total = localMatches.length;
+        usedLocal = true;
+      }
+    }
+
+    let reply = '';
+    if (!results.length) {
+      reply = `No articles matched **"${text}"**.\n\nTry asking:\n• "Latest news"\n• A topic: *health, economy, politics, disaster*\n• Nepali keywords: *भूकम्प, बाढी, भ्रष्टाचार*`;
+    } else {
+      const modeTag = usedLocal ? ' (live feed)' : '';
+      reply = `**🔍 Results for "${text}"** (${total} found${modeTag})\n\n` +
+        results.slice(0, 6).map((a, i) => {
+          const icon = CAT_ICONS[a.category] || '📰';
+          return `${i + 1}. **${a.title}**\n   ${icon} ${a.category} • ${a.source} • ${formatDate(a.date)}`;
+        }).join('\n\n');
+    }
+
+    setMsgs((prev) => [...prev, { role: 'bot', text: reply }]);
+    setLoading(false);
   };
 
   return (
     <div className="page">
-      <div className="page-title">🤖 AI Civic Assistant</div>
+      <div className="page-title">🤖 News Assistant</div>
       <div className="chat-wrap">
         <div className="chat-suggestions">
           {sugs.map((s, i) => (
-            <button key={i} className="chat-sug-btn" onClick={() => send(s)}>💡 {s}</button>
+            <button key={i} type="button" className="chat-sug-btn" onClick={() => send(s)}>💡 {s}</button>
           ))}
         </div>
         <div className="chat-msgs">
@@ -91,15 +146,18 @@ export function ChatPage({ articles }) {
               <MdText text={m.text} />
             </div>
           ))}
-          {loading && <div className="msg bot"><i>Searching the database...</i></div>}
+          {loading && <div className="msg bot"><i>Searching news archive...</i></div>}
           <div ref={endRef} />
         </div>
         <div className="chat-input-row">
-          <input className="chat-in" value={input}
-            onChange={e => setInput(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && send()}
-            placeholder="Search news, policies, disasters, provinces..." />
-          <button className="chat-send" onClick={() => send()} disabled={loading}>Send ➔</button>
+          <input
+            className="chat-in"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && send()}
+            placeholder="Search news, policies, disasters, provinces..."
+          />
+          <button type="button" className="chat-send" onClick={() => send()} disabled={loading}>Send ➔</button>
         </div>
       </div>
     </div>

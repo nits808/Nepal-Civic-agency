@@ -5,7 +5,6 @@ export const FEED_TYPES = {
   media:    { label:'Digital Media', color:'#1a6aff', icon:'📰' },
   govt:     { label:'Government',   color:'#059669', icon:'🏛️' },
   intl:     { label:'International', color:'#7c3aed', icon:'🌐' },
-  dev:      { label:'Development',  color:'#0891b2', icon:'🌱' },
 };
 
 export const TIER_META = {
@@ -17,6 +16,7 @@ export const TIER_META = {
 
 export const CAT_COLORS = {
   all:'#003893',
+  overview:'#003893',
   disaster:'#e63946',     health:'#e91e8c',    economy:'#d97706',
   politics:'#1a6aff',     infrastructure:'#7c3aed', sports:'#0891b2',
   tourism:'#be185d',      environment:'#16a34a', law:'#c2410c',

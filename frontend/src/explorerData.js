@@ -32,7 +32,7 @@ export const EXPLORER_CASES = [
       { date: '2023-10-15', text: 'Protests by cooperative victims intensify across Kathmandu demanding return of savings.' },
       { date: '2024-03-01', text: 'Police issue interpol notices for absconding cooperative directors.' },
       { date: '2024-05-28', text: 'Parliamentary Probe Committee officially formed to investigate the crisis following opposition demands.' },
-      { date: '2024-09-00', text: 'Parliamentary Committee submits final report recommending prosecution of implicated officials.' }
+      { date: '2024-09-16', text: 'Parliamentary Committee submits final report recommending prosecution of implicated officials.' }
     ]
   }
 ];

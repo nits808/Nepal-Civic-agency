@@ -38,11 +38,11 @@ export const DIST_MAP = {
   // Lumbini
   'Gulmi':'Lumbini','Palpa':'Lumbini','Arghakhanchi':'Lumbini','Kapilvastu':'Lumbini',
   'Rupandehi':'Lumbini','Nawalparasi':'Lumbini','Pyuthan':'Lumbini','Rolpa':'Lumbini',
-  'Dang':'Lumbini','Banke':'Lumbini','Bardiya':'Lumbini',
+  'Rukum East':'Lumbini','Dang':'Lumbini','Banke':'Lumbini','Bardiya':'Lumbini',
   // Karnali
   'Dolpa':'Karnali','Mugu':'Karnali','Humla':'Karnali','Jumla':'Karnali',
   'Kalikot':'Karnali','Dailekh':'Karnali','Jajarkot':'Karnali',
-  'Rukum East':'Karnali','Salyan':'Karnali','Surkhet':'Karnali',
+  'Rukum West':'Karnali','Salyan':'Karnali','Surkhet':'Karnali',
   // Sudurpashchim
   'Kailali':'Sudurpashchim','Achham':'Sudurpashchim','Doti':'Sudurpashchim',
   'Bajhang':'Sudurpashchim','Bajura':'Sudurpashchim','Kanchanpur':'Sudurpashchim',
@@ -63,7 +63,7 @@ export const PLACE_TO_DISTRICT = {
   'Boudhanath':'Kathmandu','Pashupatinath':'Kathmandu','Durbar Square':'Kathmandu',
   'Swayambhunath':'Kathmandu','Monkey Temple':'Kathmandu','Singha Durbar':'Kathmandu',
   'Singhdurbar':'Kathmandu','Baluwatar':'Kathmandu','Narayanhiti':'Kathmandu',
-  'Thimphu':'Kathmandu','Koteshwor':'Kathmandu','Kalanki':'Kathmandu',
+  'Koteshwor':'Kathmandu','Kalanki':'Kathmandu',
   'Maharajgunj':'Kathmandu','Baneshwor':'Kathmandu','Putalisadak':'Kathmandu',
   'New Baneshwor':'Kathmandu','Naxal':'Kathmandu','Lazimpat':'Kathmandu',
   'Dilli Bazar':'Kathmandu','Bagbazar':'Kathmandu','Sundhara':'Kathmandu',
@@ -74,7 +74,7 @@ export const PLACE_TO_DISTRICT = {
   'Tribhuvan International Airport':'Kathmandu','TIA':'Kathmandu',
   'Tribhuvan University':'Kathmandu','Kirtipur':'Kathmandu',
   'Dakshinkali':'Kathmandu','Pharping':'Kathmandu','Chapagaun':'Kathmandu',
-  'Godavari':'Kathmandu','Lubhu':'Kathmandu','Tokha':'Kathmandu',
+  'Lubhu':'Kathmandu','Tokha':'Kathmandu',
   'Gokarneshwor':'Kathmandu','Budhanilkantha':'Kathmandu','Shivapuri':'Kathmandu',
   'Nagarjun':'Kathmandu','Thankot':'Kathmandu','Satdobato':'Kathmandu',
   'Nagarkot':'Kathmandu','Ichangu':'Kathmandu','Balaju':'Kathmandu',
@@ -85,7 +85,7 @@ export const PLACE_TO_DISTRICT = {
   'Lalitpur':'Lalitpur','Patan':'Lalitpur','Mangalbazar':'Lalitpur',
   'Patan Durbar':'Lalitpur','Pulchok':'Lalitpur','Kupondole':'Lalitpur',
   'Lagankhel':'Lalitpur','Ekantakuna':'Lalitpur','Harisiddhi':'Lalitpur',
-  'Godavari Lalitpur':'Lalitpur','Sunakothi':'Lalitpur','Tikabhairab':'Lalitpur',
+  'Godavari Lalitpur':'Lalitpur','Godavari':'Lalitpur','Phulchoki':'Lalitpur','Sunakothi':'Lalitpur','Tikabhairab':'Lalitpur',
   'Khokana':'Lalitpur','Bungamati':'Lalitpur','Thecho':'Lalitpur',
   'Lubhu Lalitpur':'Lalitpur',
 
@@ -98,7 +98,7 @@ export const PLACE_TO_DISTRICT = {
   'Chitwan':'Chitwan','Bharatpur':'Chitwan','Narayanghat':'Chitwan',
   'Ratnanagar':'Chitwan','Meghauli':'Chitwan','Sauraha':'Chitwan',
   'Rapti':'Chitwan','Chitwan National Park':'Chitwan',
-  'Bharatpur Airport':'Chitwan','Phulchoki':'Chitwan',
+  'Bharatpur Airport':'Chitwan',
 
   // ── KASKI DISTRICT (Gandaki) ────────────────────────────────────
   'Pokhara':'Kaski','Kaski':'Kaski','Lakeside':'Kaski','Fewa Lake':'Kaski',
@@ -117,7 +117,7 @@ export const PLACE_TO_DISTRICT = {
 
   // ── JHAPA DISTRICT (Province No. 1) ────────────────────────────
   'Jhapa':'Jhapa','Birtamod':'Jhapa','Damak':'Jhapa','Mechinagar':'Jhapa',
-  'Ilam Road':'Jhapa','Kakarbhitta':'Jhapa','Rajbiraj':'Jhapa', // Note: Rajbiraj is Saptari but common mix; keeping here for primary
+  'Ilam Road':'Jhapa','Kakarbhitta':'Jhapa',
   'Chandragadhi Airport':'Jhapa','Phakphokthum':'Jhapa',
 
   // ── SUNSARI DISTRICT ────────────────────────────────────────────
@@ -253,8 +253,11 @@ export const PLACE_TO_DISTRICT = {
   // ── HUMLA DISTRICT ──────────────────────────────────────────────
   'Humla':'Humla','Simikot':'Humla',
 
-  // ── RUKUM EAST ──────────────────────────────────────────────────
+  // ── RUKUM EAST (Lumbini) ────────────────────────────────────────
   'Rukum East':'Rukum East','Rukumkot':'Rukum East',
+
+  // ── RUKUM WEST (Karnali) ────────────────────────────────────────
+  'Rukum West':'Rukum West','Musikot':'Rukum West',
 
   // ── KAILALI DISTRICT (Sudurpashchim) ────────────────────────────
   'Kailali':'Kailali','Dhangadhi':'Kailali','Tikapur':'Kailali',
@@ -374,8 +377,6 @@ export const PLACE_TO_DISTRICT = {
   // ── National Parks / Protected Areas ─────────────────────────────
   'Sagarmatha National Park':'Solukhumbu',
   'Langtang National Park':'Rasuwa',
-  'Chitwan National Park':'Chitwan',
-  'Bardia National Park':'Bardiya',
   'Rara Lake':'Mugu','Rara National Park':'Mugu',
   'Khaptad National Park':'Bajhang',
   'Api Nampa':'Darchula',
@@ -384,7 +385,6 @@ export const PLACE_TO_DISTRICT = {
   // ── Highways (mentioned as incident location) ─────────────────────
   'BP Highway':'Kavrepalanchok',
   'Prithvi Highway':'Dhading',
-  'Arniko Highway':'Sindhupalchok',
   'Mahendra Highway Kailali':'Kailali',
   'Mahendra Highway Banke':'Banke',
   'Siddhartha Highway':'Palpa',
@@ -401,8 +401,39 @@ export const PLACE_TO_DISTRICT = {
   'Koshi Hospital':'Morang',
 
   // ── Borders / checkpoints ─────────────────────────────────────────
-  'Birgunj':'Parsa','Raxaul':'Parsa',
-  'Kakarbhitta':'Jhapa',
+  'Raxaul':'Parsa',
   'Banbasa':'Kanchanpur',
   'Sutarauli':'Rupandehi',
 };
+
+export const PROVINCE_ALIASES = {
+  'koshi': 'Province No. 1',
+  'koshi province': 'Province No. 1',
+  'province 1': 'Province No. 1',
+  'province no. 1': 'Province No. 1',
+  'province no 1': 'Province No. 1',
+  'madhesh': 'Madhesh',
+  'madhesh province': 'Madhesh',
+  'province 2': 'Madhesh',
+  'bagmati': 'Bagmati',
+  'bagmati province': 'Bagmati',
+  'province 3': 'Bagmati',
+  'gandaki': 'Gandaki',
+  'gandaki province': 'Gandaki',
+  'province 4': 'Gandaki',
+  'lumbini': 'Lumbini',
+  'lumbini province': 'Lumbini',
+  'province 5': 'Lumbini',
+  'karnali': 'Karnali',
+  'karnali province': 'Karnali',
+  'province 6': 'Karnali',
+  'sudurpashchim': 'Sudurpashchim',
+  'sudurpashchim province': 'Sudurpashchim',
+  'province 7': 'Sudurpashchim',
+};
+
+export function normalizeProvinceName(name) {
+  if (!name) return '';
+  const key = String(name).trim().toLowerCase();
+  return PROVINCE_ALIASES[key] || String(name).trim();
+}

@@ -8,6 +8,7 @@
  */
 import React, { useMemo, useState, useEffect, useRef } from 'react';
 import { PROVINCES, CAT_COLORS, CAT_ICONS } from './data.js';
+import { DIST_MAP as DIST_PROVINCE } from './config/geography.js';
 import {
   NEPAL_MAP_VIEWBOX,
   NEPAL_PROVINCE_PATHS,
@@ -19,39 +20,7 @@ import L from 'leaflet';
 
 delete L.Icon.Default.prototype._getIconUrl;
 
-// ─── All 77 districts and their province ──────────────────────────
-const DIST_PROVINCE = {
-  // Province No. 1 (Koshi)
-  'Taplejung':'Province No. 1','Panchthar':'Province No. 1','Ilam':'Province No. 1',
-  'Jhapa':'Province No. 1','Morang':'Province No. 1','Sunsari':'Province No. 1',
-  'Dhankuta':'Province No. 1','Terhathum':'Province No. 1','Sankhuwasabha':'Province No. 1',
-  'Solukhumbu':'Province No. 1','Bhojpur':'Province No. 1','Okhaldhunga':'Province No. 1',
-  'Khotang':'Province No. 1','Udayapur':'Province No. 1',
-  // Madhesh
-  'Saptari':'Madhesh','Siraha':'Madhesh','Dhanusha':'Madhesh','Mahottari':'Madhesh',
-  'Sarlahi':'Madhesh','Rautahat':'Madhesh','Bara':'Madhesh','Parsa':'Madhesh',
-  // Bagmati
-  'Sindhuli':'Bagmati','Ramechhap':'Bagmati','Dolakha':'Bagmati',
-  'Sindhupalchok':'Bagmati','Kavrepalanchok':'Bagmati','Lalitpur':'Bagmati',
-  'Bhaktapur':'Bagmati','Kathmandu':'Bagmati','Nuwakot':'Bagmati',
-  'Rasuwa':'Bagmati','Dhading':'Bagmati','Makwanpur':'Bagmati','Chitwan':'Bagmati',
-  // Gandaki
-  'Gorkha':'Gandaki','Manang':'Gandaki','Mustang':'Gandaki','Myagdi':'Gandaki',
-  'Kaski':'Gandaki','Lamjung':'Gandaki','Tanahun':'Gandaki','Nawalpur':'Gandaki',
-  'Syangja':'Gandaki','Parbat':'Gandaki','Baglung':'Gandaki',
-  // Lumbini
-  'Gulmi':'Lumbini','Palpa':'Lumbini','Arghakhanchi':'Lumbini','Kapilvastu':'Lumbini',
-  'Rupandehi':'Lumbini','Nawalparasi':'Lumbini','Pyuthan':'Lumbini','Rolpa':'Lumbini',
-  'Dang':'Lumbini','Banke':'Lumbini','Bardiya':'Lumbini',
-  // Karnali
-  'Dolpa':'Karnali','Mugu':'Karnali','Humla':'Karnali','Jumla':'Karnali',
-  'Kalikot':'Karnali','Dailekh':'Karnali','Jajarkot':'Karnali',
-  'Rukum East':'Karnali','Salyan':'Karnali','Surkhet':'Karnali',
-  // Sudurpashchim
-  'Kailali':'Sudurpashchim','Achham':'Sudurpashchim','Doti':'Sudurpashchim',
-  'Bajhang':'Sudurpashchim','Bajura':'Sudurpashchim','Kanchanpur':'Sudurpashchim',
-  'Dadeldhura':'Sudurpashchim','Baitadi':'Sudurpashchim','Darchula':'Sudurpashchim',
-};
+// Uses canonical 77-district DIST_MAP from ./config/geography.js (includes Rukum West & Rukum East in Lumbini)
 
 // Province color map
 const PROV_COLOR = Object.fromEntries(PROVINCES.map(p => [p.name, p.color]));
@@ -65,6 +34,8 @@ export function MapPage({ articles }) {
   const [catFilter, setCatFilter] = useState('all');
   const [viewMode,  setViewMode]  = useState('volume');
   const [hovered,   setHovered]   = useState(null);
+  // 'province' | 'district' | 'leaflet'
+  const [svgMode, setSvgMode] = useState('district');
 
   // ── District stats from article CONTENT location (geoTag already ran) ─────
   const distStats = useMemo(() => {
@@ -73,7 +44,16 @@ export function MapPage({ articles }) {
       stats[d] = { total: 0, byCategory: {}, topCategory: null, articles: [] };
     });
     articles.forEach(a => {
-      const dist = a.district;
+      const rawDist = a.district;
+      const dist = rawDist === 'Janakpur' ? 'Dhanusha'
+        : rawDist === 'Birgunj' ? 'Parsa'
+        : rawDist === 'Biratnagar' ? 'Morang'
+        : rawDist === 'Pokhara' ? 'Kaski'
+        : rawDist === 'Hetauda' ? 'Makwanpur'
+        : rawDist === 'Deukhuri' ? 'Dang'
+        : rawDist === 'Birendranagar' ? 'Surkhet'
+        : rawDist === 'Godawari' ? 'Kailali'
+        : rawDist;
       if (!dist || !stats[dist]) return;
       stats[dist].total++;
       const cat = a.category || 'other';
@@ -118,34 +98,42 @@ export function MapPage({ articles }) {
     return pool.filter(a => catFilter==='all' || a.category===catFilter).slice(0,25);
   }, [selected, distStats, articles, catFilter]);
 
-  // ── Initialise Leaflet once ────────────────────────────────────────────────
+  // ── Initialise Leaflet whenever switching into 'leaflet' mode ──────────────
   useEffect(() => {
-    if (!mapRef.current || leafRef.current) return;
+    if (svgMode !== 'leaflet' || !mapRef.current) return;
 
-    leafRef.current = L.map(mapRef.current, {
+    const map = L.map(mapRef.current, {
       center: [28.39, 84.12],
       zoom: 7,
       zoomControl: false,
       scrollWheelZoom: true,
       attributionControl: false,
     });
+    leafRef.current = map;
 
-    L.control.zoom({ position: 'topright' }).addTo(leafRef.current);
+    L.control.zoom({ position: 'topright' }).addTo(map);
 
     // CartoDB Voyager — shows city names, roads at zoom
     tileRef.current = L.tileLayer(
       'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
       { maxZoom: 19, subdomains: 'abcd' }
-    ).addTo(leafRef.current);
+    ).addTo(map);
+
+    const resizeTimer = setTimeout(() => {
+      map.invalidateSize();
+    }, 100);
 
     return () => {
-      if (leafRef.current) { leafRef.current.remove(); leafRef.current = null; }
+      clearTimeout(resizeTimer);
+      map.remove();
+      leafRef.current = null;
+      tileRef.current = null;
     };
-  }, []);
+  }, [svgMode]);
 
-  // ── Add circle markers for districts whenever stats change ─────────────────
+  // ── Add circle markers for districts whenever stats/mode/filter change ─────
   useEffect(() => {
-    if (!leafRef.current) return;
+    if (svgMode !== 'leaflet' || !leafRef.current) return;
 
     // Remove old markers
     leafRef.current.eachLayer(layer => {
@@ -179,12 +167,12 @@ export function MapPage({ articles }) {
       // Lumbini
       'Gulmi':[28.06,83.27],'Palpa':[27.86,83.55],'Arghakhanchi':[27.93,83.19],
       'Kapilvastu':[27.60,83.06],'Rupandehi':[27.49,83.44],'Nawalparasi':[27.67,83.68],
-      'Pyuthan':[28.07,82.76],'Rolpa':[28.23,82.65],'Dang':[28.06,82.27],
+      'Pyuthan':[28.07,82.76],'Rolpa':[28.23,82.65],'Rukum East':[28.59,82.62],'Dang':[28.06,82.27],
       'Banke':[28.00,81.62],'Bardiya':[28.32,81.34],
       // Karnali
       'Dolpa':[29.10,82.91],'Mugu':[29.72,82.24],'Humla':[29.93,81.82],
       'Jumla':[29.28,82.18],'Kalikot':[29.15,81.62],'Dailekh':[28.85,81.73],
-      'Jajarkot':[28.70,82.19],'Rukum East':[28.59,82.62],'Salyan':[28.38,82.16],'Surkhet':[28.60,81.62],
+      'Jajarkot':[28.70,82.19],'Rukum West':[28.63,82.45],'Salyan':[28.38,82.16],'Surkhet':[28.60,81.62],
       // Sudurpashchim
       'Kailali':[28.72,80.93],'Achham':[29.10,81.27],'Doti':[29.27,80.99],
       'Bajhang':[29.61,81.27],'Bajura':[29.50,81.59],'Kanchanpur':[28.89,80.34],
@@ -193,10 +181,14 @@ export function MapPage({ articles }) {
 
     Object.entries(DIST_COORDS).forEach(([dist, [lat, lng]]) => {
       const s = distStats[dist];
-      if (!s || s.total === 0) return; // only show districts with news
+      if (!s || s.total === 0) return;
+      const count = catFilter === 'all' ? s.total : (s.byCategory[catFilter] || 0);
+      if (count === 0) return;
       const prov  = DIST_PROVINCE[dist] || 'Unknown';
-      const color = PROV_COLOR[prov] || '#94a3b8';
-      const t = s.total / maxDist;
+      const provColor = PROV_COLOR[prov] || '#94a3b8';
+      const catColor = s.topCategory ? (CAT_COLORS[s.topCategory] || provColor) : provColor;
+      const color = viewMode === 'category' ? catColor : provColor;
+      const t = count / maxDist;
       const radius = 6 + t * 22; // 6–28px
 
       const circle = L.circleMarker([lat, lng], {
@@ -205,7 +197,7 @@ export function MapPage({ articles }) {
         color:       '#fff',
         weight:      2,
         opacity:     1,
-        fillOpacity: 0.75,
+        fillOpacity: 0.78,
       }).addTo(leafRef.current);
 
       // Tooltip
@@ -213,7 +205,7 @@ export function MapPage({ articles }) {
         `<div style="font-family:Inter,sans-serif;min-width:120px">
           <b style="color:${color}">${dist}</b>
           <span style="color:#64748b;font-size:11px"> · ${prov}</span><br>
-          <span style="font-size:16px;font-weight:900;color:#1e293b">${s.total}</span>
+          <span style="font-size:16px;font-weight:900;color:#1e293b">${count}</span>
           <span style="font-size:10px;color:#94a3b8"> incidents</span>
           ${s.topCategory ? `<br><span style="font-size:10px;font-weight:700;color:${CAT_COLORS[s.topCategory]}">${CAT_ICONS[s.topCategory]} ${s.topCategory}</span>` : ''}
         </div>`,
@@ -222,14 +214,13 @@ export function MapPage({ articles }) {
 
       circle.on('click', () => {
         setSelected({ type:'district', name:dist, color, prov });
-        setCatFilter('all');
       });
 
       // Small count label
-      if (s.total >= 3) {
-        const lbl = L.marker([lat, lng], {
+      if (count >= 3) {
+        L.marker([lat, lng], {
           icon: L.divIcon({
-            html: `<div style="font-family:Inter,sans-serif;font-size:9px;font-weight:900;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,0.7);white-space:nowrap">${s.total}</div>`,
+            html: `<div style="font-family:Inter,sans-serif;font-size:9px;font-weight:900;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,0.7);white-space:nowrap">${count}</div>`,
             className: '',
             iconSize: [20, 12],
             iconAnchor: [10, 6],
@@ -239,14 +230,10 @@ export function MapPage({ articles }) {
         }).addTo(leafRef.current);
       }
     });
-  }, [distStats, maxDist]);
+  }, [distStats, maxDist, svgMode, catFilter, viewMode]);
 
   const cats = ['all', ...Object.keys(CAT_ICONS).filter(c=>c!=='all')];
   const selStats = selected?.type==='district' ? distStats[selected.name] : provStats[selected?.name];
-
-  // ── Province SVG overlay data ─────────────────────────────────────────────
-  // 'province' | 'district' | 'leaflet'
-  const [svgMode, setSvgMode] = useState('district');
 
   const withAlpha = (hex, alpha) => {
     if (!hex || !hex.startsWith('#')) return hex;
@@ -518,22 +505,22 @@ export function MapPage({ articles }) {
             <div style={{ flex:1, position:'relative' }}>
               <div ref={mapRef} style={{ width:'100%', height:'480px' }}/>
 
-              {/* Category filter overlay */}
+              {/* Category filter overlay (positioned above bottom legend) */}
               <div style={{
-                position:'absolute', bottom:10, left:10, zIndex:1200, maxWidth:'55%',
-                background:'rgba(255,255,255,0.95)', backdropFilter:'blur(10px)',
+                position:'absolute', bottom:44, left:10, zIndex:1200, maxWidth:'68%',
+                background:'var(--bg-glass)', backdropFilter:'blur(10px)',
                 padding:'7px 9px', borderRadius:10,
-                boxShadow:'0 4px 16px rgba(0,0,0,0.12)', border:'1px solid rgba(255,255,255,0.8)',
+                boxShadow:'0 4px 16px rgba(0,0,0,0.18)', border:'1px solid var(--border)',
                 display:'flex', gap:4, flexWrap:'wrap',
               }}>
-                <div style={{ width:'100%', fontSize:'0.58rem', fontWeight:800, color:'#94a3b8',
+                <div style={{ width:'100%', fontSize:'0.58rem', fontWeight:800, color:'var(--text-3)',
                   textTransform:'uppercase', letterSpacing:1, marginBottom:1 }}>Filter</div>
                 {cats.map(c => (
                   <button key={c} onClick={() => setCatFilter(c)} style={{
                     fontSize:'0.6rem', padding:'3px 7px', border:'none', cursor:'pointer',
                     borderRadius:5, fontFamily:'Inter,sans-serif', fontWeight:600,
-                    background: catFilter===c ? '#1e293b' : 'rgba(100,116,139,0.1)',
-                    color: catFilter===c ? '#fff' : '#475569', transition:'all 0.15s',
+                    background: catFilter===c ? '#1e293b' : 'var(--bg-raised)',
+                    color: catFilter===c ? '#fff' : 'var(--text-2)', transition:'all 0.15s',
                   }}>
                     {c==='all' ? 'All' : `${CAT_ICONS[c]||''} ${c}`}
                   </button>
@@ -543,9 +530,9 @@ export function MapPage({ articles }) {
               {/* Province legend */}
               <div style={{
                 position:'absolute', bottom:0, left:0, right:0, zIndex:1100,
-                background:'rgba(255,255,255,0.92)', backdropFilter:'blur(6px)',
+                background:'var(--bg-glass)', backdropFilter:'blur(6px)',
                 display:'flex', flexWrap:'wrap', gap:8, padding:'6px 12px',
-                borderTop:'1px solid rgba(0,0,0,0.06)',
+                borderTop:'1px solid var(--border)',
               }}>
                 {PROVINCES.map(p => (
                   <div key={p.code} style={{ display:'flex', alignItems:'center', gap:4 }}>
