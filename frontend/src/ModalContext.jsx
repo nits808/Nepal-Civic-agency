@@ -1,6 +1,4 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import SocialPostModal from './components/SocialPostModal.jsx';
-import { buildDeepLink } from './utils/socialPostEngine.js';
 
 const ModalContext = createContext();
 
@@ -16,7 +14,6 @@ function safeExternalUrl(url) {
 
 export function ModalProvider({ children }) {
   const [selectedArticle, setSelectedArticle] = useState(null);
-  const [socialPayload, setSocialPayload] = useState(null);
 
   const openModal = useCallback((article) => {
     if (!article) return;
@@ -27,29 +24,15 @@ export function ModalProvider({ children }) {
     setSelectedArticle(null);
   }, []);
 
-  const openSocialPost = useCallback((payload) => {
-    if (!payload) return;
-    setSocialPayload(payload);
-  }, []);
-
-  const closeSocialPost = useCallback(() => {
-    setSocialPayload(null);
-  }, []);
-
-  const isAnyOpen = Boolean(selectedArticle || socialPayload);
-
-  // Ref-counted body scroll lock + Escape closes topmost modal first
+  // Ref-counted body scroll lock + Escape closes modal
   useEffect(() => {
-    if (!isAnyOpen) return;
+    if (!selectedArticle) return;
     const prev = parseInt(document.body.dataset.scrollLocks || '0', 10) || 0;
     document.body.dataset.scrollLocks = String(prev + 1);
     document.body.style.overflow = 'hidden';
 
     const onKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        if (socialPayload) closeSocialPost();
-        else if (selectedArticle) closeModal();
-      }
+      if (e.key === 'Escape') closeModal();
     };
     window.addEventListener('keydown', onKeyDown);
 
@@ -59,12 +42,12 @@ export function ModalProvider({ children }) {
       document.body.dataset.scrollLocks = String(next);
       if (next === 0) document.body.style.overflow = '';
     };
-  }, [isAnyOpen, socialPayload, selectedArticle, closeSocialPost, closeModal]);
+  }, [selectedArticle, closeModal]);
 
   const safeLink = selectedArticle ? safeExternalUrl(selectedArticle.link) : null;
 
   return (
-    <ModalContext.Provider value={{ selectedArticle, openModal, closeModal, openSocialPost, closeSocialPost }}>
+    <ModalContext.Provider value={{ selectedArticle, openModal, closeModal }}>
       {children}
       {selectedArticle && (
         <div
@@ -122,29 +105,11 @@ export function ModalProvider({ children }) {
                     Source Site ↗
                   </a>
                 )}
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => openSocialPost({
-                    kind: 'story',
-                    id: selectedArticle.id,
-                    title: selectedArticle.title,
-                    summary: selectedArticle.description || '',
-                    category: selectedArticle.category || 'politics',
-                    source: selectedArticle.source || '',
-                    province: selectedArticle.province || '',
-                    timeAgo: selectedArticle.timeAgo || '',
-                    url: buildDeepLink({ kind: 'story', id: selectedArticle.id }),
-                  })}
-                >
-                  📣 Social Kit
-                </button>
               </div>
             </div>
           </div>
         </div>
       )}
-      <SocialPostModal payload={socialPayload} onClose={closeSocialPost} />
     </ModalContext.Provider>
   );
 }

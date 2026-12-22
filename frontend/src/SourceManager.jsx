@@ -27,13 +27,14 @@ function TypeBadge({ type }) {
 }
 
 // ── Individual source card ────────────────────────────────────
-function SourceCard({ feed, feedStatus }) {
+function SourceCard({ feed, feedStatus, editorMode = false, onDeleteSource }) {
   const status = feedStatus?.[feed.id];
   const isLive = status?.ok;
   const tierMeta = TIER_META[feed.tier] || {};
   const typeInfo = FEED_TYPES[feed.type] || {};
   const provColor = PROV_COLORS[feed.province] || '#6b7280';
   const isGoogle = feed.url?.includes('news.google.com');
+  const isCustomDb = String(feed.id || '').startsWith('src_');
 
   return (
     <div className="source-card" style={{ borderLeft:`3px solid ${typeInfo.color || '#6b7280'}` }}>
@@ -87,13 +88,23 @@ function SourceCard({ feed, feedStatus }) {
           className="source-link" style={{ color:'#6b7280' }}>
           RSS ↗
         </a>
+        {editorMode && isCustomDb && onDeleteSource && (
+          <button
+            type="button"
+            className="source-link"
+            style={{ color: '#ef4444', border: 'none', background: 'none', cursor: 'pointer', marginLeft: 'auto', fontWeight: 700 }}
+            onClick={() => onDeleteSource(feed)}
+          >
+            Remove
+          </button>
+        )}
       </div>
     </div>
   );
 }
 
 // ── Tier section ─────────────────────────────────────────────
-function TierSection({ tier, feeds, feedStatus, search, activeType }) {
+function TierSection({ tier, feeds, feedStatus, search, activeType, editorMode, onDeleteSource }) {
   const meta = TIER_META[tier] || { color: '#6b7280', icon: '📁', label: `Tier ${tier}`, desc: 'Sources' };
   const filtered = useMemo(() => feeds.filter(f => {
     const matchSearch = !search || f.name.toLowerCase().includes(search.toLowerCase())
@@ -127,7 +138,13 @@ function TierSection({ tier, feeds, feedStatus, search, activeType }) {
       {/* Source grid */}
       <div className="source-grid">
         {filtered.map(f => (
-          <SourceCard key={f.id} feed={f} feedStatus={feedStatus} />
+          <SourceCard
+            key={f.id}
+            feed={f}
+            feedStatus={feedStatus}
+            editorMode={editorMode}
+            onDeleteSource={onDeleteSource}
+          />
         ))}
       </div>
     </div>
@@ -137,7 +154,7 @@ function TierSection({ tier, feeds, feedStatus, search, activeType }) {
 // ═══════════════════════════════════════════════════════════════
 // Source Discovery Engine — Main Page
 // ═══════════════════════════════════════════════════════════════
-export default function SourceManager({ feedStatus = {}, onSourceAdded }) {
+export default function SourceManager({ feedStatus = {}, onSourceAdded, editorMode = false }) {
   const [sourcesList, setSourcesList] = useState(RSS_FEEDS);
   const [search, setSearch] = useState('');
   const [activeType, setActiveType] = useState(null);
@@ -179,6 +196,7 @@ export default function SourceManager({ feedStatus = {}, onSourceAdded }) {
     try {
       const res = await fetch(`${API_BASE_URL}/api/sources`, {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           url: pasteUrl.trim(),
@@ -191,6 +209,9 @@ export default function SourceManager({ feedStatus = {}, onSourceAdded }) {
         throw new Error(`Unexpected response from server (HTTP ${res.status})`);
       }
       const data = await res.json();
+      if (res.status === 401) {
+        throw new Error('Editor session expired — please sign in again on #/editor.');
+      }
       if (!res.ok || !data.ok) {
         throw new Error(data.error || 'Failed to add source');
       }
@@ -207,6 +228,29 @@ export default function SourceManager({ feedStatus = {}, onSourceAdded }) {
       setFeedback({ type: 'error', message: err.message });
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleDeleteSource = async (feed) => {
+    if (!editorMode || !feed?.id) return;
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/sources?id=${encodeURIComponent(feed.id)}`, {
+        method: 'DELETE',
+        credentials: 'same-origin',
+      });
+      if (res.status === 401) {
+        setFeedback({ type: 'error', message: 'Editor session expired — please sign in again.' });
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Failed to remove source');
+      }
+      setSourcesList(prev => prev.filter(s => s.id !== feed.id));
+      setFeedback({ type: 'success', message: `Archived "${feed.name}".` });
+      if (onSourceAdded) onSourceAdded();
+    } catch (err) {
+      setFeedback({ type: 'error', message: err.message });
     }
   };
 
@@ -265,7 +309,8 @@ export default function SourceManager({ feedStatus = {}, onSourceAdded }) {
         </div>
       </div>
 
-      {/* ── Link Paste & Source Ingestion Bar ─────────────────────── */}
+      {/* ── Link Paste & Source Ingestion Bar (Editor Only) ─────── */}
+      {editorMode && (
       <div className="card" style={{ padding: '16px 20px', marginBottom: 24, border: '1px solid var(--border)', background: 'var(--bg-surface)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
           <span style={{ fontSize: '1.2rem' }}>🔗</span>
@@ -347,6 +392,7 @@ export default function SourceManager({ feedStatus = {}, onSourceAdded }) {
           </div>
         )}
       </div>
+      )}
 
       {/* ── Architecture diagram ───────────────────────────────── */}
       <div className="sm-arch-row">
@@ -421,6 +467,8 @@ export default function SourceManager({ feedStatus = {}, onSourceAdded }) {
               feedStatus={feedStatus}
               search={search}
               activeType={activeType}
+              editorMode={editorMode}
+              onDeleteSource={handleDeleteSource}
             />
           ))
         )}

@@ -1,15 +1,7 @@
 import { getTursoClient } from './_lib/turso.js';
 import { safeFetch } from './_lib/safeFetch.js';
+import { isEditorAuthorized } from './_lib/editorSession.js';
 import crypto from 'crypto';
-
-function isAdminAuthorized(req) {
-  const secret = process.env.ADMIN_API_KEY || process.env.NCIG_API_KEY;
-  if (!secret) return false;
-  const headerKey = req.headers?.['x-api-key'];
-  const authHeader = req.headers?.authorization || '';
-  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  return headerKey === secret || bearer === secret;
-}
 
 function cleanText(str) {
   if (!str) return '';
@@ -53,7 +45,7 @@ function getTimeAgo(isoDate) {
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-API-Key');
 
   if (req.method === 'OPTIONS') {
@@ -72,8 +64,8 @@ export default async function handler(req, res) {
   }
 
   if (req.method === 'POST') {
-    if (!isAdminAuthorized(req)) {
-      return res.status(401).json({ error: 'Unauthorized' });
+    if (!isEditorAuthorized(req)) {
+      return res.status(401).json({ error: 'Unauthorized — editor sign-in required.' });
     }
     try {
       let body = req.body;
@@ -271,6 +263,27 @@ export default async function handler(req, res) {
         source: { id, name: sourceName, type: detectedType, province, tier, url: finalUrl, website: homepage },
         ingestedCount
       });
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  }
+
+  if (req.method === 'DELETE') {
+    if (!isEditorAuthorized(req)) {
+      return res.status(401).json({ error: 'Unauthorized — editor sign-in required.' });
+    }
+    try {
+      let body = req.body;
+      if (typeof body === 'string') {
+        try { body = JSON.parse(body || '{}'); } catch { body = {}; }
+      }
+      const id = String(body?.id || req.query?.id || '').trim();
+      if (!id) return res.status(400).json({ error: 'Source id required' });
+      await db.execute({
+        sql: "UPDATE sources SET status = 'archived' WHERE id = ?",
+        args: [id],
+      });
+      return res.status(200).json({ ok: true, id });
     } catch (err) {
       return res.status(500).json({ error: err.message });
     }

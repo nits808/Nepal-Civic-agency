@@ -13,7 +13,6 @@ const PAGE_SHORTCUTS = [
   { id: 'explorer',   icon: '🔍', label: 'Graph Explorer',      desc: 'Government decisions & Cypher' },
   { id: 'projects',   icon: '🏗️', label: 'Projects Tracker',    desc: 'Infrastructure project tracker' },
   { id: 'sentiment',  icon: '🧠', label: 'Mood Intelligence',   desc: 'NLP sentiment analysis' },
-  { id: 'sources',    icon: '📡', label: 'Source Engine',       desc: 'RSS feed registry & health' },
   { id: 'chat',       icon: '🤖', label: 'AI Assistant',        desc: 'Civic AI chat interface' },
   { id: 'front',      icon: '🏠', label: 'Front Page',          desc: 'News homepage & hero highlights' },
 ];

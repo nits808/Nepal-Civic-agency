@@ -38,8 +38,9 @@ export default function FeedPostCard({
   onToggleLike,
   onToggleSave,
 }) {
-  const { openModal, openSocialPost } = useModal();
+  const { openModal } = useModal();
   const [expanded, setExpanded] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
 
   const cat = article?.category || 'politics';
   const clr = CAT_COLORS[cat] || '#1a6aff';
@@ -69,18 +70,15 @@ export default function FeedPostCard({
     }
   };
 
-  const handleShare = () => {
-    openSocialPost({
-      kind: 'story',
-      id: article.id,
-      title: titleText,
-      summary: desc,
-      category: cat,
-      source: article.source || '',
-      province: article.province || '',
-      timeAgo: article.timeAgo || '',
-      url: buildDeepLink({ kind: 'story', id: article.id }),
-    });
+  const handleCopyLink = async () => {
+    const url = buildDeepLink({ kind: 'story', id: article.id });
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
   };
 
   return (
@@ -178,9 +176,9 @@ export default function FeedPostCard({
           <span>📖</span>
           <span>Read</span>
         </button>
-        <button type="button" className="fb-action-btn fb-action-share" onClick={handleShare}>
-          <span>📣</span>
-          <span>Share Post</span>
+        <button type="button" className="fb-action-btn fb-action-share" onClick={handleCopyLink}>
+          <span>{copiedLink ? '✓' : '🔗'}</span>
+          <span>{copiedLink ? 'Copied' : 'Copy Link'}</span>
         </button>
       </div>
     </article>

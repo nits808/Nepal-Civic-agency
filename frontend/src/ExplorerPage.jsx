@@ -1,11 +1,8 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import { isLikelyGovDecisionArticle, scorePublicImpact } from './data.js';
 import { FeedItem } from './Dashboard.jsx';
 import { EXPLORER_CASES, EXPLORER_POLICIES, EXPLORER_HISTORY } from './explorerData.js';
-import { clusterArticles } from './utils/clustering.js';
-import { enrichCase, discoverEmergingCases } from './utils/caseEngine.js';
-import { buildDeepLink } from './utils/socialPostEngine.js';
-import { useModal } from './ModalContext.jsx';
+import { enrichCase } from './utils/caseEngine.js';
 
 const CUSTOM_CASES_KEY = 'ncig_custom_cases_v1';
 
@@ -16,14 +13,6 @@ function readCustomCases() {
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
-  }
-}
-
-function writeCustomCases(cases) {
-  try {
-    localStorage.setItem(CUSTOM_CASES_KEY, JSON.stringify(cases.slice(0, 20)));
-  } catch {
-    // ignore storage errors
   }
 }
 
@@ -42,7 +31,6 @@ function formatShortDate(isoDate) {
 }
 
 export function ExplorerPage({ articles = [] }) {
-  const { openSocialPost } = useModal();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState(null);
   const [tab, setTab] = useState(() => {
@@ -51,47 +39,17 @@ export function ExplorerPage({ articles = [] }) {
   });
   const [expanded, setExpanded] = useState(false);
 
-  // Scoped states for cases & policies
+  // Scoped states for cases & policies (read-only for public visitors)
   const [expandedCase, setExpandedCase] = useState(() => readExplorerHashParams().get('case') || null);
   const [timelineOrder, setTimelineOrder] = useState('newest'); // newest | chronological
-  const [customCases, setCustomCases] = useState(readCustomCases);
+  const [customCases] = useState(readCustomCases);
   const [policyType, setPolicyType] = useState('domestic');
 
-  useEffect(() => {
-    writeCustomCases(customCases);
-  }, [customCases]);
-
   const allCases = useMemo(() => [...EXPLORER_CASES, ...customCases], [customCases]);
-  const clusters = useMemo(() => clusterArticles(articles, { threshold: 0.32, maxItems: 300 }), [articles]);
   const enrichedCases = useMemo(
     () => allCases.map((c) => enrichCase(c, articles)),
     [allCases, articles]
   );
-  const emergingCases = useMemo(
-    () => discoverEmergingCases(articles, clusters, allCases),
-    [articles, clusters, allCases]
-  );
-
-  const trackEmergingCase = (em) => {
-    const next = {
-      id: em.id.replace(/^em-/, 'custom-'),
-      title: em.title,
-      summary: em.summary,
-      keywords: em.keywords,
-      nepaliKeywords: [],
-      entities: [],
-      minScore: 2,
-      isCustom: true,
-      timeline: em.timeline || [],
-    };
-    setCustomCases((prev) => (prev.some((x) => x.title === next.title) ? prev : [next, ...prev]));
-    setExpandedCase(next.id);
-  };
-
-  const removeCustomCase = (id) => {
-    setCustomCases((prev) => prev.filter((x) => x.id !== id));
-    if (expandedCase === id) setExpandedCase(null);
-  };
 
   const govDecisions = useMemo(() => {
     const rows = articles.filter(isLikelyGovDecisionArticle).map((a) => {
@@ -371,29 +329,6 @@ export function ExplorerPage({ articles = [] }) {
                     >
                       {isOpen ? 'Close Investigation ✖' : 'Open Full Dossier ➔'}
                     </button>
-                    <div className="case-header-actions">
-                      <button
-                        type="button"
-                        className="chip"
-                        onClick={() => openSocialPost({
-                          kind: 'case',
-                          id: c.id,
-                          title: `${c.title} — ${st.label}`,
-                          summary: c.autoSummaryLine,
-                          bullets: nodes.slice(0, 3).map((n) => `${n.date}: ${n.text}`),
-                          category: 'law',
-                          source: c.matchedArticles[0]?.source || 'Archive + Live Feed',
-                          url: buildDeepLink({ kind: 'case', id: c.id }),
-                        })}
-                      >
-                        📣 Share Update
-                      </button>
-                      {c.isCustom && (
-                        <button type="button" className="chip" onClick={() => removeCustomCase(c.id)}>
-                          Remove
-                        </button>
-                      )}
-                    </div>
                   </div>
                 </div>
 
@@ -470,34 +405,6 @@ export function ExplorerPage({ articles = [] }) {
               </div>
             );
           })}
-
-          {/* Emerging High-Coverage Cases Discovery */}
-          {emergingCases.length > 0 && (
-            <div className="card case-emerging-section">
-              <div className="card-head">
-                <span className="card-title">🛰️ Emerging Cases Detected in Live News</span>
-                <span className="card-sub">Multi-source investigative stories not yet tracked</span>
-              </div>
-              <div className="case-emerging-grid">
-                {emergingCases.map((em) => (
-                  <div key={em.id} className="case-emerging-card">
-                    <div className="case-emerging-meta">
-                      {em.sourceCount} sources · {em.articleCount} articles
-                    </div>
-                    <div className="case-emerging-title">{em.title}</div>
-                    <div className="case-emerging-kws">
-                      {em.keywords.map((kw) => (
-                        <span key={kw} className="case-fact-chip">{kw}</span>
-                      ))}
-                    </div>
-                    <button type="button" className="btn btn-primary" onClick={() => trackEmergingCase(em)}>
-                      + Track Case
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
       )}
 

@@ -1,7 +1,7 @@
 import React, { useMemo, useEffect, useState } from 'react';
 import { CAT_COLORS, FALLBACK_IMAGES } from './data.js';
 import { buildOriginalStoryArticle } from './utils/storySynthesisEngine.js';
-import SocialKitPanel from './components/SocialKitPanel.jsx';
+import { useEditorAuth } from './context/EditorAuthContext.jsx';
 
 const SNAPSHOT_KEY = 'ncig_story_snapshots_v1';
 
@@ -61,6 +61,7 @@ function safeExternalUrl(url) {
 }
 
 export function StoryArticlePage({ articles = [], loading, setPage }) {
+  const { isEditor } = useEditorAuth();
   const [storyId, setStoryId] = useState(readHashId);
   const [copiedLink, setCopiedLink] = useState(false);
 
@@ -202,19 +203,24 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
               </div>
 
               <div className="st-action-strip no-print">
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => document.getElementById('social-upload-kit')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-                >
-                  📣 {isNe ? 'सोसल मिडिया किट ↓' : 'Social Upload Kit ↓'}
-                </button>
                 <button type="button" className="btn" onClick={handleCopyLink}>
                   {copiedLink ? '✓ Copied' : '🔗 Copy Link'}
                 </button>
                 <button type="button" className="btn" onClick={() => window.print()}>
                   🖨 Print
                 </button>
+                {isEditor && (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => {
+                      window.history.replaceState(null, '', `#/editor?tab=studio&story=${encodeURIComponent(story.id)}`);
+                      setPage('editor');
+                    }}
+                  >
+                    ✏️ Open in Studio
+                  </button>
+                )}
               </div>
             </div>
           </header>
@@ -333,15 +339,6 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
               })}
             </div>
           </section>
-
-          {/* INLINE ALWAYS-VISIBLE SOCIAL MEDIA UPLOAD KIT */}
-          <SocialKitPanel
-            payload={story.socialPayload}
-            title={isNe ? 'सोसल मिडियामा अपलोड गर्ने सामग्री' : 'Social Media Upload Kit (Ready to Post)'}
-            subtitle={isNe
-              ? 'यो PNG कार्ड डाउनलोड गर्नुहोस् र क्याप्सन कपी गरी Facebook, X, LinkedIn वा WhatsApp मा पोस्ट गर्नुहोस् — लिंक क्लिक गर्दा यही लेख खुल्छ।'
-              : 'Download this branded graphic and copy the caption below — anyone who clicks the link lands right on this original article.'}
-          />
         </article>
 
         {/* RIGHT SIDEBAR — More Stories & Daily Briefing */}

@@ -2,13 +2,10 @@ import React, { useMemo, useState, useEffect } from 'react';
 import {
   CAT_LABELS,
   generateNewsroomArticle,
-  newsroomToMarkdown,
-  newsroomToPlainText,
 } from '../utils/newsroomEngine.js';
 import { CAT_COLORS, FALLBACK_IMAGES } from '../data.js';
 import { buildDeepLink } from '../utils/socialPostEngine.js';
-import { useModal } from '../ModalContext.jsx';
-import SocialKitPanel from './SocialKitPanel.jsx';
+import { useEditorAuth } from '../context/EditorAuthContext.jsx';
 
 const LANG_KEY = 'ncig_newsroom_lang_v1';
 
@@ -69,7 +66,7 @@ function CiteRefs({ nums = [], onJump }) {
 }
 
 export default function NewsroomArticleView({ articles = [] }) {
-  const { openSocialPost } = useModal();
+  const { isEditor } = useEditorAuth();
   const [lang, setLang] = useState(readInitialLang);
   const [edition, setEdition] = useState('all');
   const [windowHours, setWindowHours] = useState(48);
@@ -137,47 +134,24 @@ export default function NewsroomArticleView({ articles = [] }) {
     setTimeout(() => setCopyStatus((cur) => (cur === label ? '' : cur)), 2000);
   };
 
-  const handleCopyMarkdown = async () => {
-    const md = newsroomToMarkdown(brief);
-    if (!md) return;
+  const handleCopyLink = async () => {
+    const link = buildDeepLink({ kind: 'newsroom', lang });
     try {
-      await navigator.clipboard.writeText(md);
-      flashCopy('md');
+      await navigator.clipboard.writeText(link);
+      flashCopy('link');
     } catch {
       flashCopy('err');
     }
-  };
-
-  const handleCopyText = async () => {
-    const txt = newsroomToPlainText(brief);
-    if (!txt) return;
-    try {
-      await navigator.clipboard.writeText(txt);
-      flashCopy('txt');
-    } catch {
-      flashCopy('err');
-    }
-  };
-
-  const sharePayload = useMemo(() => (brief.empty ? null : {
-    kind: 'newsroom',
-    lang,
-    title: brief.headline,
-    summary: brief.leadStory?.headline || brief.deck,
-    bullets: brief.takeaways.slice(0, 3).map((t) => t.text),
-    category: brief.leadStory?.category || (edition !== 'all' ? edition : 'politics'),
-    source: `${brief.meta.sourcesCount} verified outlets`,
-    url: buildDeepLink({ kind: 'newsroom', lang }),
-  }), [brief, lang, edition]);
-
-  const handleShare = () => {
-    if (!sharePayload) return;
-    openSocialPost(sharePayload);
   };
 
   const openOriginalStory = (id) => {
     if (!id) return;
     window.location.hash = `#/story?id=${encodeURIComponent(id)}`;
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
+  const openInEditorStudio = () => {
+    window.location.hash = `#/editor?tab=studio&brief=${encodeURIComponent(lang)}`;
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
@@ -236,31 +210,17 @@ export default function NewsroomArticleView({ articles = [] }) {
         </div>
 
         <div className="nr-toolbar-actions">
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => document.getElementById('social-upload-kit')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-            disabled={brief.empty}
-          >
-            📣 {isNe ? 'सोसल अपलोड किट ↓' : 'Social Upload Kit ↓'}
-          </button>
-          <button
-            type="button"
-            className="btn"
-            onClick={handleShare}
-            disabled={brief.empty}
-          >
-            {isNe ? 'पपअपमा खोल्नुहोस्' : 'Open Studio'}
-          </button>
-          <button type="button" className="btn" onClick={handleCopyMarkdown} disabled={brief.empty}>
-            {copyStatus === 'md' ? '✓ MD' : isNe ? 'Markdown' : 'Copy MD'}
-          </button>
-          <button type="button" className="btn" onClick={handleCopyText} disabled={brief.empty}>
-            {copyStatus === 'txt' ? '✓ Copied' : isNe ? 'टेक्स्ट' : 'Copy Text'}
+          <button type="button" className="btn" onClick={handleCopyLink} disabled={brief.empty}>
+            {copyStatus === 'link' ? '✓ Link Copied' : isNe ? '🔗 लिंक कपी' : '🔗 Copy Link'}
           </button>
           <button type="button" className="btn" onClick={() => window.print()} disabled={brief.empty}>
             🖨 {isNe ? 'प्रिन्ट' : 'Print'}
           </button>
+          {isEditor && (
+            <button type="button" className="btn btn-primary" onClick={openInEditorStudio}>
+              ✏️ {isNe ? 'स्टुडियोमा खोल्नुहोस्' : 'Open in Studio'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -598,17 +558,6 @@ export default function NewsroomArticleView({ articles = [] }) {
           </>
         )}
       </article>
-
-      {/* Always-visible Social Media Upload Kit for this Daily Briefing */}
-      {!brief.empty && (
-        <SocialKitPanel
-          payload={sharePayload}
-          title={isNe ? 'यो बुलेटिनको सोसल मिडिया अपलोड किट' : 'Social Media Upload Kit — Daily Briefing'}
-          subtitle={isNe
-            ? 'PNG कार्ड डाउनलोड गर्नुहोस् र Facebook, X, LinkedIn वा WhatsApp मा सिधै अपलोड गर्नुहोस्।'
-            : 'Ready-to-upload graphic & captions linking directly to this Daily Briefing.'}
-        />
-      )}
     </div>
   );
 }

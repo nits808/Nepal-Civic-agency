@@ -40,8 +40,10 @@ const ProjectsPage = lazy(() =>
 const StoryArticlePage = lazy(() =>
   import('./StoryArticlePage.jsx').then((m) => ({ default: m.StoryArticlePage }))
 );
+const EditorWorkstationPage = lazy(() =>
+  import('./EditorWorkstationPage.jsx').then((m) => ({ default: m.EditorWorkstationPage }))
+);
 const SentimentPage = lazy(() => import('./SentimentPage.jsx'));
-const SourceManager  = lazy(() => import('./SourceManager.jsx'));
 
 function PageLoader() {
   return (
@@ -51,11 +53,10 @@ function PageLoader() {
   );
 }
 
-// Full desktop sidebar nav items
+// Full desktop sidebar nav items (strictly public read-only routes)
 const NAV = [
   { id:'front',      icon:'🏠', label:'Front Page'        },
   { id:'dashboard',  icon:'📊', label:'Dashboard'         },
-  { id:'sources',    icon:'📡', label:'Source Engine'     },
   { id:'map',        icon:'🗺️', label:'Nepal Map'          },
   { id:'projects',   icon:'🏗️', label:'Projects Tracker'  },
   { id:'analytics',  icon:'📈', label:'Analytics'         },
@@ -85,12 +86,15 @@ function getInitialSidebar() {
   return typeof window !== 'undefined' && window.innerWidth > 768;
 }
 
-const VALID_PAGES = new Set([...NAV.map(n => n.id), 'story']);
+const VALID_PAGES = new Set([...NAV.map(n => n.id), 'story', 'editor']);
 
 function parseHashRoute() {
   if (typeof window === 'undefined') return { page: 'front', params: new URLSearchParams() };
   const raw = window.location.hash.replace(/^#\/?/, '').trim();
   const [pagePart, queryPart = ''] = raw.split('?');
+  if (pagePart === 'sources') {
+    return { page: 'editor', params: new URLSearchParams('tab=sources') };
+  }
   const page = VALID_PAGES.has(pagePart) ? pagePart : 'front';
   return { page, params: new URLSearchParams(queryPart) };
 }
@@ -189,7 +193,6 @@ export default function App() {
   const renderPage = () => {
     switch (page) {
       case 'dashboard': return <DashboardPage articles={articles} loading={loading} lastUpdated={lastUpdated} refetch={refetch} progress={progress} totalFeeds={totalFeeds} />;
-      case 'sources':   return <SourceManager feedStatus={feedStatus} onSourceAdded={refetch} />;
       case 'map':       return <MapPage articles={articles} />;
       case 'projects':  return <ProjectsPage articles={articles} />;
       case 'analytics': return <AnalyticsPage articles={articles} feedStatus={feedStatus} />;
@@ -197,6 +200,7 @@ export default function App() {
       case 'explorer':  return <ExplorerPage articles={articles} />;
       case 'chat':      return <ChatPage articles={articles} />;
       case 'story':     return <StoryArticlePage articles={articles} loading={loading} setPage={navigate} />;
+      case 'editor':    return <EditorWorkstationPage articles={articles} feedStatus={feedStatus} refetch={refetch} setPage={navigate} />;
       default:          return <DashboardPage articles={articles} loading={loading} lastUpdated={lastUpdated} refetch={refetch} progress={progress} totalFeeds={totalFeeds} />;
     }
   };

@@ -2,7 +2,6 @@ import React, { useMemo, useState, useEffect, useCallback } from 'react';
 import { CAT_ICONS, CAT_COLORS, PROVINCES } from './data.js';
 import { clusterArticles, buildArticleClusterLookup } from './utils/clustering.js';
 import { generateNewsroomArticle } from './utils/newsroomEngine.js';
-import { buildDeepLink } from './utils/socialPostEngine.js';
 import { useModal } from './ModalContext.jsx';
 import FeedPostCard from './components/FeedPostCard.jsx';
 
@@ -65,7 +64,7 @@ function FeedSkeleton() {
 }
 
 export default function FrontPage({ articles = [], loading, setPage, backendOnline }) {
-  const { openModal, openSocialPost } = useModal();
+  const { openModal } = useModal();
   const [activeCat, setActiveCat] = useState('all');
   const [province, setProvince] = useState('all');
   const [sortBy, setSortBy] = useState('latest'); // latest | trending
@@ -363,22 +362,6 @@ export default function FrontPage({ articles = [], loading, setPage, backendOnli
                 >
                   नेपाली
                 </button>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => openSocialPost({
-                    kind: 'newsroom',
-                    lang: 'en',
-                    title: dispatch.headline,
-                    summary: dispatch.leadStory?.headline || dispatch.deck,
-                    bullets: dispatch.takeaways.slice(0, 3).map((t) => t.text),
-                    category: dispatch.leadStory?.category || 'politics',
-                    url: buildDeepLink({ kind: 'newsroom', lang: 'en' }),
-                  })}
-                  title="Create Social Post"
-                >
-                  📣
-                </button>
               </div>
             </div>
           )}
@@ -411,7 +394,6 @@ export default function FrontPage({ articles = [], loading, setPage, backendOnli
               <button type="button" onClick={() => setPage('projects')}>🏗️ Projects Tracker</button>
               <button type="button" onClick={() => { window.history.replaceState(null, '', '#/explorer?tab=cases'); setPage('explorer'); }}>⚖️ Investigated Cases</button>
               <button type="button" onClick={() => setPage('sentiment')}>🧠 Mood Index</button>
-              <button type="button" onClick={() => setPage('sources')}>📡 Source Engine</button>
             </div>
           </div>
         </aside>

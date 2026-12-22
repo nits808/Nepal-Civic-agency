@@ -3,7 +3,6 @@ import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Toolti
 import { CAT_COLORS, CAT_ICONS, PROVINCES, resolveArticleImage, isSourceVerified, articleLocation } from './data.js';
 import { useModal } from './ModalContext.jsx';
 import { SkeletonFeedItem } from './UIComponents.jsx';
-import { buildDeepLink } from './utils/socialPostEngine.js';
 
 
 // â”€â”€ Shared sub-components â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -246,7 +245,6 @@ function OverviewTab({ articles, loading, stats }) {
 // Tab: Category News feed with Summary header + view-mode toggle
 // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 function CategoryNewsTab({ articles, loading, category, search, setSearch }) {
-  const { openSocialPost } = useModal();
   const [viewMode, setViewMode] = useState('feature'); // 'feature' | 'compact'
   const [selectedSource, setSelectedSource] = useState('all');
 
@@ -318,34 +316,6 @@ function CategoryNewsTab({ articles, loading, category, search, setSearch }) {
               <span style={{ fontSize:'0.72rem', fontWeight:700, padding:'3px 10px', borderRadius:12, background:`${catColor}15`, color:catColor, border:`1px solid ${catColor}30` }}>
                 {catArticles.length} articles
               </span>
-              <button
-                type="button"
-                className="chip"
-                onClick={() => {
-                  const catTitle = category === 'all'
-                    ? 'All Nepal News Summary'
-                    : category === 'provincial'
-                      ? 'Provincial & Local News Summary'
-                      : `${category.charAt(0).toUpperCase() + category.slice(1)} News Summary`;
-                  const srcCount = new Set(catArticles.map((a) => a.source).filter(Boolean)).size;
-                  openSocialPost({
-                    kind: 'category',
-                    category: category === 'all' || category === 'provincial' ? 'politics' : category,
-                    title: `${catTitle} (${catArticles.length} reports)`,
-                    summary: `Live pulse across ${srcCount} sources${topProvince ? `, led by ${topProvince[0]}` : ''}${topSource ? ` with top coverage from ${topSource[0]}` : ''}.`,
-                    bullets: [
-                      `${catArticles.length} total articles across ${srcCount} verified outlets`,
-                      topProvince ? `Top region: ${topProvince[0]} (${topProvince[1]} reports)` : null,
-                      latest?.title ? `Latest: ${latest.title}` : null,
-                    ].filter(Boolean),
-                    source: `${srcCount} sources`,
-                    province: topProvince?.[0] || 'Nepal',
-                    url: buildDeepLink({ kind: 'category' }),
-                  });
-                }}
-              >
-                📣 Post Summary
-              </button>
             </div>
           </div>
           <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(180px,1fr))', gap:12 }}>
