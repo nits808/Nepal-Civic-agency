@@ -1,207 +1,421 @@
-import React from 'react';
-import { CAT_COLORS, CAT_ICONS, resolveArticleImage, articleLocation } from './data.js';
-
+import React, { useMemo, useState, useEffect, useCallback } from 'react';
+import { CAT_ICONS, CAT_COLORS, PROVINCES } from './data.js';
+import { clusterArticles, buildArticleClusterLookup } from './utils/clustering.js';
+import { generateNewsroomArticle } from './utils/newsroomEngine.js';
+import { buildDeepLink } from './utils/socialPostEngine.js';
 import { useModal } from './ModalContext.jsx';
-import { SkeletonCard } from './UIComponents.jsx';
+import FeedPostCard from './components/FeedPostCard.jsx';
 
-export function ImageCard({ article }) {
-  const clr = CAT_COLORS[article.category] || '#64748b';
-  const { openModal } = useModal();
-  const img = resolveArticleImage(article);
-  const hasImg = !!img.url;
-  return (
-    <a
-      className="img-card"
-      href={article.link || '#'}
-      onClick={e => { e.preventDefault(); openModal({ ...article, imageUrl: hasImg ? img.url : null }); }}
-      target="_blank"
-      rel="noopener noreferrer"
-    >
-      <div
-        className="img-card-top"
-        style={hasImg
-          ? { backgroundImage: `url("${img.url}")` }
-          : { background: `linear-gradient(135deg,${clr}25,${clr}05)` }
-        }>
-        <div className="img-card-overlay">
-          <span className="cat-pill" style={{ background: clr }}>
-            {CAT_ICONS[article.category] || ''} {article.category || 'News'}
-          </span>
-          {img.type === 'rss' && <span className="real-img-badge" title="Real article photo">📸</span>}
-        </div>
-      </div>
-      <div className="img-card-body">
-        <h3 className="ic-title">{article.title}</h3>
-        <p className="ic-desc">{(article.description || '').substring(0, 100)}...</p>
-        <div className="ic-foot">
-          <span style={{ color: clr, fontWeight: 800 }}>{article.source || 'Unknown'}</span>
-          <span style={{ color: 'var(--text-4)' }}>&bull; {article.timeAgo || 'just now'}</span>
-        </div>
-      </div>
-    </a>
-  );
+const LIKES_KEY = 'ncig_feed_likes_v1';
+const SAVES_KEY = 'ncig_feed_bookmarks_v1';
+const PAGE_STEP = 20;
+
+const FEED_CATS = [
+  { id: 'all',            label: 'For You',        icon: '✨' },
+  { id: 'saved',          label: 'Saved',          icon: '🔖' },
+  { id: 'disaster',       label: 'Disaster',       icon: CAT_ICONS.disaster },
+  { id: 'politics',       label: 'Politics',       icon: CAT_ICONS.politics },
+  { id: 'economy',        label: 'Economy',        icon: CAT_ICONS.economy },
+  { id: 'infrastructure', label: 'Infrastructure', icon: CAT_ICONS.infrastructure },
+  { id: 'law',            label: 'Law & Courts',   icon: CAT_ICONS.law },
+  { id: 'health',         label: 'Health',         icon: CAT_ICONS.health },
+  { id: 'education',      label: 'Education',      icon: CAT_ICONS.education },
+  { id: 'technology',     label: 'Technology',     icon: CAT_ICONS.technology },
+  { id: 'environment',    label: 'Environment',    icon: CAT_ICONS.environment },
+  { id: 'tourism',        label: 'Tourism',        icon: CAT_ICONS.tourism },
+  { id: 'sports',         label: 'Sports',         icon: CAT_ICONS.sports },
+  { id: 'international',  label: 'International',  icon: CAT_ICONS.international },
+];
+
+function readIdSet(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    const arr = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(arr) ? arr : []);
+  } catch {
+    return new Set();
+  }
 }
 
-export function NewsCarousel({ articles }) {
-  const hot = [...articles].slice(0, 8);
-  if (!hot.length) return null;
+function writeIdSet(key, set) {
+  try {
+    localStorage.setItem(key, JSON.stringify([...set].slice(-500)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function FeedSkeleton() {
   return (
-    <div className="news-carousel">
-      {hot.map((a, i) => (
-        <SlideWrapper key={i} a={a} clr={CAT_COLORS[a.category] || '#64748b'} />
-      ))}
+    <div className="fb-post-card fb-skeleton" aria-hidden="true">
+      <div className="fb-post-head">
+        <div className="skel" style={{ width: 38, height: 38, borderRadius: '50%' }} />
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div className="skel" style={{ width: '40%', height: 12 }} />
+          <div className="skel" style={{ width: '28%', height: 10 }} />
+        </div>
+      </div>
+      <div style={{ padding: '0 16px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div className="skel" style={{ width: '92%', height: 18 }} />
+        <div className="skel" style={{ width: '75%', height: 14 }} />
+      </div>
+      <div className="skel" style={{ width: '100%', aspectRatio: '16 / 9', borderRadius: 0 }} />
     </div>
   );
 }
 
-function SlideWrapper({ a, clr }) {
-  const { openModal } = useModal();
-  const img = resolveArticleImage(a);
-  const hasImg = !!img.url;
-  return (
-    <a
-      className="carousel-slide hero-slide"
-      href={a.link || '#'}
-      onClick={e => { e.preventDefault(); openModal({ ...a, imageUrl: hasImg ? img.url : null }); }}
-      target="_blank"
-      rel="noopener noreferrer"
-      style={hasImg
-        ? { backgroundImage: `url("${img.url}")` }
-        : { background: `linear-gradient(135deg,${clr}35,${clr}05)` }
-      }
-    >
-      <div className="slide-gradient">
-        <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start' }}>
-          <div className="slide-tag blur-pill" style={{ color: clr }}>
-            {(a.category || 'news').toUpperCase()} &bull; {a.source || 'RSS'}
-          </div>
-          <div className="hot-indicator">🔥 HOT</div>
-        </div>
-        <div className="slide-title mega-text">{a.title}</div>
-        <div className="slide-foot dim-foot" style={{ display:'flex', justifyContent:'space-between', alignItems:'center' }}>
-          <div style={{ display:'flex', gap:'15px' }}>
-            <span>{articleLocation(a)}</span>
-            <span>{a.timeAgo}</span>
-          </div>
-          <span className="frosted-btn small">Read Brief &rarr;</span>
-        </div>
-      </div>
-    </a>
-  );
-}
+export default function FrontPage({ articles = [], loading, setPage, backendOnline }) {
+  const { openModal, openSocialPost } = useModal();
+  const [activeCat, setActiveCat] = useState('all');
+  const [province, setProvince] = useState('all');
+  const [sortBy, setSortBy] = useState('latest'); // latest | trending
+  const [search, setSearch] = useState('');
+  const [visibleCount, setVisibleCount] = useState(PAGE_STEP);
+  const [likedIds, setLikedIds] = useState(() => readIdSet(LIKES_KEY));
+  const [savedIds, setSavedIds] = useState(() => readIdSet(SAVES_KEY));
 
-// -- Skeleton carousel placeholders ---------------------------------------
-function SkeletonCarousel() {
-  return (
-    <div className="news-carousel">
-      {Array.from({ length: 3 }).map((_, i) => (
-        <div key={i} className="carousel-slide skel-slide">
-          <div className="skel-slide-inner">
-            <div className="skel skel-pill" style={{ width: 120 }} />
-            <div className="skel skel-line long" style={{ height: 28, marginTop: 'auto' }} />
-            <div className="skel skel-line medium" style={{ height: 16 }} />
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
+  useEffect(() => {
+    setVisibleCount(PAGE_STEP);
+  }, [activeCat, province, sortBy, search]);
 
-export default function FrontPage({ articles, loading, setPage, backendOnline }) {
-  const disasterList = (articles || []).filter(a => a.category === 'disaster').slice(0, 4);
-  const techList     = (articles || []).filter(a => a.category === 'technology').slice(0, 4);
+  const toggleLike = useCallback((id) => {
+    if (!id) return;
+    setLikedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      writeIdSet(LIKES_KEY, next);
+      return next;
+    });
+  }, []);
+
+  const toggleSave = useCallback((id) => {
+    if (!id) return;
+    setSavedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      writeIdSet(SAVES_KEY, next);
+      return next;
+    });
+  }, []);
+
+  const clusters = useMemo(() => clusterArticles(articles, { threshold: 0.32, maxItems: 350 }), [articles]);
+  const clusterLookup = useMemo(() => buildArticleClusterLookup(clusters), [clusters]);
+  const dispatch = useMemo(() => generateNewsroomArticle(articles, { edition: 'all', windowHours: 48, lang: 'en' }), [articles]);
+
+  const disasterAlerts = useMemo(
+    () => articles.filter((a) => a.category === 'disaster').slice(0, 4),
+    [articles]
+  );
+
+  const filteredPosts = useMemo(() => {
+    let list = articles;
+    if (activeCat === 'saved') {
+      list = list.filter((a) => savedIds.has(a.id));
+    } else if (activeCat !== 'all') {
+      list = list.filter((a) => a.category === activeCat);
+    }
+    if (province !== 'all') {
+      list = list.filter((a) => a.province === province);
+    }
+    const q = search.trim().toLowerCase();
+    if (q) {
+      list = list.filter((a) =>
+        `${a.title || ''} ${a.description || ''} ${a.source || ''} ${a.district || ''} ${a.province || ''}`
+          .toLowerCase()
+          .includes(q)
+      );
+    }
+    if (sortBy === 'trending') {
+      list = [...list].sort((a, b) => {
+        const sa = clusterLookup.get(a.id)?.score || 0;
+        const sb = clusterLookup.get(b.id)?.score || 0;
+        return sb - sa;
+      });
+    }
+    return list;
+  }, [articles, activeCat, province, search, sortBy, savedIds, clusterLookup]);
+
+  const shownPosts = filteredPosts.slice(0, visibleCount);
+  const remaining = Math.max(0, filteredPosts.length - shownPosts.length);
+
+  const openNewsroomBrief = (preferredLang = 'en') => {
+    window.history.replaceState(null, '', `#/analytics?tab=newsroom&lang=${preferredLang}`);
+    setPage('analytics');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
 
   return (
     <div className="frontpage-wrapper">
+      {/* Sticky Header */}
       <header className="front-header">
         <div className="front-logo">
           <img className="logo-flag" src="/nepal-flag.svg" alt="Nepal Flag" />
           <div className="logo-title">
             <span className="logo-main">Nepal Civic Intelligence</span>
-            <span className="logo-sub">Public Information Portal</span>
+            <span className="logo-sub">Live Civic News Feed</span>
           </div>
         </div>
         <div className="front-actions">
           {backendOnline !== undefined && (
             <div className={`backend-badge ${backendOnline ? 'backend-online' : 'backend-offline'}`}>
               <span className={`conn-dot ${backendOnline ? 'ok' : 'error'}`} />
-              {backendOnline ? 'Backend Online' : 'RSS Mode'}
+              {backendOnline ? 'Live API' : 'RSS Mode'}
             </div>
           )}
-          <button className="enter-btn" onClick={() => setPage('dashboard')}>
-            Enter Dashboards &rarr;
+          <button type="button" className="enter-btn" onClick={() => setPage('dashboard')}>
+            Dashboards &rarr;
           </button>
         </div>
       </header>
 
-      <main className="front-main">
-        <div className="front-section-title">
-          <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-end', flexWrap:'wrap', gap:'10px' }}>
-            <div>
-              <h2>🔥 The Hottest Briefs</h2>
-              <p>Real-time breaking intelligence across all sectors</p>
-            </div>
-            <div className="live-intel-counter">
-              <span className="heartbeat" />
-              <strong>{loading ? '-' : articles.length}</strong> Intelligence Nodes Monitored
-            </div>
+      {/* Mobile/Tablet horizontal scrollable category bar */}
+      <div className="fb-mobile-cats" role="tablist" aria-label="Feed categories">
+        {FEED_CATS.map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            role="tab"
+            aria-selected={activeCat === c.id}
+            className={`fb-mobile-cat-pill ${activeCat === c.id ? 'active' : ''}`}
+            onClick={() => setActiveCat(c.id)}
+          >
+            <span>{c.icon}</span>
+            <span>{c.id === 'saved' ? `Saved (${savedIds.size})` : c.label}</span>
+          </button>
+        ))}
+      </div>
+
+      {/* 3-Column Facebook-Style Layout */}
+      <main className="fb-feed-shell">
+        {/* Left Sticky Rail (Desktop >= 1024px) */}
+        <aside className="fb-left-rail" aria-label="Feed filters">
+          <div className="fb-rail-card">
+            <div className="fb-rail-title">Feed Channels</div>
+            <nav className="fb-rail-nav">
+              {FEED_CATS.map((c) => {
+                const clr = CAT_COLORS[c.id] || '#1a6aff';
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    className={`fb-rail-btn ${activeCat === c.id ? 'active' : ''}`}
+                    style={activeCat === c.id ? { borderLeftColor: clr, color: clr } : undefined}
+                    onClick={() => setActiveCat(c.id)}
+                  >
+                    <span className="fb-rail-ico">{c.icon}</span>
+                    <span>{c.label}</span>
+                    {c.id === 'saved' && (
+                      <span className="fb-rail-count">{savedIds.size}</span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
           </div>
-        </div>
+        </aside>
 
-        {/* Hero Carousel - skeleton while loading */}
-        {loading ? <SkeletonCarousel /> : <NewsCarousel articles={articles} />}
-
-        <div className="front-grid">
-          {/* Latest News grid */}
-          <div className="card">
-            <div className="card-head">
-              <span className="card-title">⚡ Latest Top Stories</span>
-              {!loading && <span className="card-sub">{articles.length} live articles</span>}
+        {/* Center Feed Stream */}
+        <section className="fb-center-stream" aria-label="Live news posts">
+          {/* Feed Control Bar */}
+          <div className="fb-control-bar">
+            <div className="fb-search-row">
+              <span aria-hidden="true">🔍</span>
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search Nepal news, topics, sources, districts…"
+                aria-label="Search feed posts"
+              />
+              {search && (
+                <button type="button" className="fb-clear-btn" onClick={() => setSearch('')} aria-label="Clear search">
+                  ✕
+                </button>
+              )}
             </div>
-            <div className="img-card-grid">
-              {loading
-                ? Array.from({ length: 6 }).map((_, i) => <SkeletonCard key={i} />)
-                : articles.length === 0
-                  ? <div className="empty-state">No intelligence collected yet.</div>
-                  : articles.slice(0, 6).map(a => <ImageCard key={a.id} article={a} />)
-              }
-            </div>
-          </div>
-
-          <div style={{ display:'flex', flexDirection:'column', gap:'20px' }}>
-            {/* Disaster Alerts */}
-            {(loading || disasterList.length > 0) && (
-              <div className="card" style={{ borderTop:'4px solid #ef4444' }}>
-                <div className="card-head">
-                  <span className="card-title" style={{ color:'#ef4444' }}>🚨 Active Disaster Alerts</span>
-                </div>
-                <div className="img-card-grid-small">
-                  {loading
-                    ? Array.from({ length: 2 }).map((_, i) => <SkeletonCard key={i} />)
-                    : disasterList.map(a => <ImageCard key={a.id} article={a} />)
-                  }
-                </div>
+            <div className="fb-filter-row">
+              <div className="fb-sort-group" role="group" aria-label="Sort posts">
+                <button
+                  type="button"
+                  className={`chip ${sortBy === 'latest' ? 'on' : ''}`}
+                  onClick={() => setSortBy('latest')}
+                >
+                  🕒 Latest
+                </button>
+                <button
+                  type="button"
+                  className={`chip ${sortBy === 'trending' ? 'on' : ''}`}
+                  onClick={() => setSortBy('trending')}
+                >
+                  🔥 Trending
+                </button>
               </div>
-            )}
-
-            {/* Tech */}
-            {(loading || techList.length > 0) && (
-              <div className="card" style={{ background:'linear-gradient(135deg,rgba(99,102,241,0.02),rgba(37,99,235,0.02))', borderTop:'4px solid #6366f1' }}>
-                <div className="card-head">
-                  <span className="card-title" style={{ color:'#6366f1' }}>💻 Technology & Innovation</span>
-                </div>
-                <div className="img-card-grid-small">
-                  {loading
-                    ? Array.from({ length: 2 }).map((_, i) => <SkeletonCard key={i} />)
-                    : techList.map(a => <ImageCard key={a.id} article={a} />)
-                  }
-                </div>
-              </div>
-            )}
+              <select
+                className="fb-prov-select"
+                value={province}
+                onChange={(e) => setProvince(e.target.value)}
+                aria-label="Filter by province"
+              >
+                <option value="all">All Provinces</option>
+                {PROVINCES.map((p) => (
+                  <option key={p.code} value={p.name}>{p.name}</option>
+                ))}
+              </select>
+              <span className="fb-count-pill">
+                {loading ? 'Loading…' : `${filteredPosts.length} posts`}
+              </span>
+            </div>
           </div>
-        </div>
+
+          {/* Mobile Flagship Newsroom Teaser */}
+          {!loading && !dispatch.empty && (
+            <div className="fb-newsroom-banner fb-mobile-only-banner" onClick={() => openNewsroomBrief('en')} role="button" tabIndex={0}
+              onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && openNewsroomBrief('en')}>
+              <div className="fb-nr-kicker">📰 DAILY BRIEFING · EN / नेपाली</div>
+              <div className="fb-nr-head">{dispatch.headline}</div>
+              {dispatch.leadStory?.headline && (
+                <div className="fb-nr-sub">{dispatch.leadStory.headline}</div>
+              )}
+              <div className="fb-nr-cta">Read Daily Briefing &rarr;</div>
+            </div>
+          )}
+
+          {/* Post List */}
+          {loading ? (
+            <>
+              <FeedSkeleton />
+              <FeedSkeleton />
+              <FeedSkeleton />
+            </>
+          ) : shownPosts.length === 0 ? (
+            <div className="fb-empty-card">
+              <div style={{ fontSize: '2.2rem', marginBottom: 8 }}>
+                {activeCat === 'saved' ? '🔖' : '🔎'}
+              </div>
+              <div style={{ fontWeight: 700, marginBottom: 4 }}>
+                {activeCat === 'saved' ? 'No saved posts yet' : 'No matching posts found'}
+              </div>
+              <div style={{ fontSize: '0.84rem', color: 'var(--text-3)' }}>
+                {activeCat === 'saved'
+                  ? 'Tap Save on any article to bookmark it for later reading.'
+                  : 'Try clearing your search or choosing another category.'}
+              </div>
+            </div>
+          ) : (
+            <>
+              {shownPosts.map((article) => (
+                <FeedPostCard
+                  key={article.id}
+                  article={article}
+                  clusterInfo={clusterLookup.get(article.id)}
+                  liked={likedIds.has(article.id)}
+                  saved={savedIds.has(article.id)}
+                  onToggleLike={toggleLike}
+                  onToggleSave={toggleSave}
+                />
+              ))}
+
+              {remaining > 0 && (
+                <button
+                  type="button"
+                  className="fb-load-more-btn"
+                  onClick={() => setVisibleCount((c) => c + PAGE_STEP)}
+                >
+                  Load {Math.min(PAGE_STEP, remaining)} more posts ({remaining} remaining)
+                </button>
+              )}
+            </>
+          )}
+        </section>
+
+        {/* Right Sticky Rail (Desktop >= 1024px) */}
+        <aside className="fb-right-rail" aria-label="Highlights and shortcuts">
+          {/* Flagship Newsroom Article Teaser */}
+          {!loading && !dispatch.empty && (
+            <div className="fb-rail-card fb-newsroom-rail">
+              <div className="fb-nr-masthead">
+                <span>TODAY&apos;S BRIEFING</span>
+                <span>{dispatch.meta.readMinutes} min</span>
+              </div>
+              <h4 className="fb-nr-title">{dispatch.headline}</h4>
+              <ul className="fb-nr-bullets">
+                {dispatch.leadStory?.headline && (
+                  <li>{dispatch.leadStory.headline}</li>
+                )}
+                {dispatch.takeaways.slice(0, 2).map((t, i) => (
+                  <li key={i}>{t.text}</li>
+                ))}
+              </ul>
+              <p className="fb-nr-meta">
+                {dispatch.meta.sourcesCount} verified outlets · {dispatch.meta.articlesScanned} reports
+              </p>
+              <div className="fb-nr-actions">
+                <button type="button" className="btn btn-primary" style={{ flex: 1 }} onClick={() => openNewsroomBrief('en')}>
+                  Read Brief →
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => openNewsroomBrief('ne')}
+                  title="Read in Nepali"
+                >
+                  नेपाली
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => openSocialPost({
+                    kind: 'newsroom',
+                    lang: 'en',
+                    title: dispatch.headline,
+                    summary: dispatch.leadStory?.headline || dispatch.deck,
+                    bullets: dispatch.takeaways.slice(0, 3).map((t) => t.text),
+                    category: dispatch.leadStory?.category || 'politics',
+                    url: buildDeepLink({ kind: 'newsroom', lang: 'en' }),
+                  })}
+                  title="Create Social Post"
+                >
+                  📣
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Active Disaster Alerts */}
+          {disasterAlerts.length > 0 && (
+            <div className="fb-rail-card" style={{ borderTop: '3px solid #ef4444' }}>
+              <div className="fb-rail-title" style={{ color: '#ef4444' }}>🚨 Disaster Alerts</div>
+              <div className="fb-alert-list">
+                {disasterAlerts.map((a) => (
+                  <button
+                    key={a.id}
+                    type="button"
+                    className="fb-alert-item"
+                    onClick={() => openModal(a)}
+                  >
+                    <span className="fb-alert-title">{a.title}</span>
+                    <span className="fb-alert-meta">{a.source} · {a.timeAgo}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Quick Module Links */}
+          <div className="fb-rail-card">
+            <div className="fb-rail-title">Explore Intelligence</div>
+            <div className="fb-quick-links">
+              <button type="button" onClick={() => setPage('map')}>🗺️ Nepal Map</button>
+              <button type="button" onClick={() => setPage('projects')}>🏗️ Projects Tracker</button>
+              <button type="button" onClick={() => { window.history.replaceState(null, '', '#/explorer?tab=cases'); setPage('explorer'); }}>⚖️ Investigated Cases</button>
+              <button type="button" onClick={() => setPage('sentiment')}>🧠 Mood Index</button>
+              <button type="button" onClick={() => setPage('sources')}>📡 Source Engine</button>
+            </div>
+          </div>
+        </aside>
       </main>
     </div>
   );
 }
-

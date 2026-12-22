@@ -1,0 +1,272 @@
+// ═══════════════════════════════════════════════════════════════
+// Investigated Cases Intelligence Engine (pure ESM, zero deps)
+// Weighted matching (EN + Nepali), entity/amount extraction,
+// deduplicated timeline merging, and emerging case discovery.
+// ═══════════════════════════════════════════════════════════════
+
+import { tokenizeTitle, jaccard } from './clustering.js';
+
+const AGENCIES = [
+  'Supreme Court', 'Patan High Court', 'Special Court', 'District Court',
+  'Parliament', 'House of Representatives', 'National Assembly',
+  'CIB', 'DRI', 'CIAA', 'Nepal Police', 'APF', 'Home Ministry',
+  'Attorney General', 'Interpol', 'NRB', 'Rastra Bank', 'ED',
+  'अख्तियार', 'सर्वोच्च अदालत', 'उच्च अदालत', 'विशेष अदालत', 'प्रहरी', 'संसद',
+];
+
+const AMOUNT_RE = /(?:Rs\.?|NPR|USD|\$)\s?[\d,]+(?:\.\d+)?\s?(?:billion|million|crore|lakh|arab|trillion|B|M)?|\b\d+(?:\.\d+)?\s?kg\b/gi;
+
+const EMERGING_RE = /(scam|smuggl|corrupt|embezzl|probe|indict|verdict|hearing|money laundering|bribe|fraud|ciaa|cib|arrested|भ्रष्टाचार|घोटाला|ठगी|पक्राउ|अख्तियार|सुन\s*काण्ड|छानबिन)/iu;
+
+function escapeRegex(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function makeBoundaryRegex(phrase) {
+  return new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegex(phrase)}(?![\\p{L}\\p{N}])`, 'iu');
+}
+
+export function matchCaseArticles(caseDef, articles = []) {
+  if (!caseDef || !Array.isArray(articles) || articles.length === 0) return [];
+
+  const primaryKws = [...(caseDef.keywords || []), ...(caseDef.nepaliKeywords || [])]
+    .map((k) => String(k || '').trim())
+    .filter(Boolean)
+    .map((k) => ({ raw: k, re: makeBoundaryRegex(k) }));
+
+  if (primaryKws.length === 0) return [];
+
+  const entityKws = (caseDef.entities || [])
+    .map((k) => String(k || '').trim())
+    .filter(Boolean)
+    .map((k) => ({ raw: k, re: makeBoundaryRegex(k) }));
+
+  const minScore = Number.isFinite(caseDef.minScore) ? caseDef.minScore : 2;
+  const seenIds = new Set();
+  const matches = [];
+
+  for (const a of articles) {
+    if (!a || (a.id && seenIds.has(a.id))) continue;
+    const title = String(a.title || '');
+    const desc = String(a.description || '');
+
+    let primaryHits = 0;
+    let score = 0;
+    const matchedTerms = [];
+
+    for (const kw of primaryKws) {
+      let hit = false;
+      if (kw.re.test(title)) {
+        score += 3;
+        hit = true;
+      } else if (kw.re.test(desc)) {
+        score += 1.5;
+        hit = true;
+      }
+      if (hit) {
+        primaryHits += 1;
+        matchedTerms.push(kw.raw);
+      }
+    }
+
+    // Entities only reinforce when at least one primary keyword matched
+    if (primaryHits > 0) {
+      for (const ent of entityKws) {
+        if (ent.re.test(title) || ent.re.test(desc)) {
+          score += 1;
+        }
+      }
+    }
+
+    if (primaryHits > 0 && score >= minScore) {
+      if (a.id) seenIds.add(a.id);
+      matches.push({ ...a, _matchScore: score, _matchedTerms: matchedTerms });
+    }
+  }
+
+  return matches.sort((a, b) => {
+    const dt = (new Date(b.date || 0).getTime() || 0) - (new Date(a.date || 0).getTime() || 0);
+    return dt !== 0 ? dt : b._matchScore - a._matchScore;
+  });
+}
+
+export function extractCaseFacts(matchedArticles = []) {
+  const agenciesSet = new Set();
+  const amountsSet = new Set();
+  const locCounts = new Map();
+  let latestMs = 0;
+
+  for (const a of matchedArticles) {
+    const text = `${a.title || ''} ${a.description || ''}`;
+    for (const ag of AGENCIES) {
+      if (makeBoundaryRegex(ag).test(text)) agenciesSet.add(ag);
+    }
+    const amtMatches = text.match(AMOUNT_RE) || [];
+    for (const m of amtMatches) {
+      const cleaned = m.replace(/\s+/g, ' ').trim();
+      if (cleaned.length >= 4 && amountsSet.size < 6) amountsSet.add(cleaned);
+    }
+    const loc = [a.district, a.province].filter(Boolean).join(', ');
+    if (loc) locCounts.set(loc, (locCounts.get(loc) || 0) + 1);
+
+    const ms = new Date(a.date || 0).getTime();
+    if (Number.isFinite(ms) && ms > latestMs) latestMs = ms;
+  }
+
+  const locations = [...locCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([loc]) => loc);
+
+  const ageHours = latestMs > 0 ? Math.max(0, (Date.now() - latestMs) / 3_600_000) : Infinity;
+  let activityStatus = { key: 'monitoring', label: 'Monitoring', color: '#64748b' };
+  if (matchedArticles.length > 0 && ageHours < 48) {
+    activityStatus = { key: 'active', label: 'Active Development', color: '#ef4444' };
+  } else if (matchedArticles.length > 0 && ageHours < 24 * 14) {
+    activityStatus = { key: 'recent', label: 'Recent Update', color: '#f59e0b' };
+  }
+
+  return {
+    agencies: [...agenciesSet].slice(0, 8),
+    amounts: [...amountsSet],
+    locations,
+    latestMs,
+    activityStatus,
+  };
+}
+
+export function buildMergedCaseTimeline(caseDef, matchedArticles = []) {
+  const archiveNodes = (Array.isArray(caseDef?.timeline) ? caseDef.timeline : []).map((evt, idx) => {
+    const ms = new Date(evt.date || 0).getTime();
+    return {
+      id: `arch-${caseDef.id}-${idx}`,
+      date: evt.date || 'Archive',
+      timestamp: Number.isFinite(ms) ? ms : 0,
+      text: evt.text,
+      summary: '',
+      origin: 'archive',
+      sources: [],
+      links: [],
+    };
+  });
+
+  // Group live articles by YYYY-MM-DD and merge duplicates with Jaccard >= 0.40
+  const byDay = new Map();
+  for (const a of matchedArticles) {
+    const dt = new Date(a.date || 0);
+    const day = Number.isNaN(dt.getTime()) ? 'Recent' : dt.toISOString().slice(0, 10);
+    if (!byDay.has(day)) byDay.set(day, []);
+    byDay.get(day).push(a);
+  }
+
+  const liveNodes = [];
+  for (const [day, dayArticles] of byDay.entries()) {
+    const used = new Uint8Array(dayArticles.length);
+    const tokenSets = dayArticles.map((a) => new Set(tokenizeTitle(a.title)));
+
+    for (let i = 0; i < dayArticles.length; i++) {
+      if (used[i]) continue;
+      used[i] = 1;
+      const group = [dayArticles[i]];
+      for (let j = i + 1; j < dayArticles.length; j++) {
+        if (used[j]) continue;
+        if (jaccard(tokenSets[i], tokenSets[j]) >= 0.40) {
+          used[j] = 1;
+          group.push(dayArticles[j]);
+        }
+      }
+      group.sort((a, b) => (new Date(b.date || 0).getTime() || 0) - (new Date(a.date || 0).getTime() || 0));
+      const lead = group[0];
+      const ms = new Date(lead.date || 0).getTime();
+      liveNodes.push({
+        id: `live-${lead.id || `${day}-${i}`}`,
+        date: day,
+        timestamp: Number.isFinite(ms) ? ms : Date.now(),
+        text: lead.title,
+        summary: (lead.description || '').slice(0, 180),
+        origin: 'live',
+        sources: [...new Set(group.map((g) => g.source).filter(Boolean))],
+        links: group.map((g) => ({
+          id: g.id,
+          title: g.title,
+          source: g.source,
+          url: g.link,
+          timeAgo: g.timeAgo,
+        })),
+      });
+    }
+  }
+
+  const all = [...archiveNodes, ...liveNodes];
+  return {
+    newestFirst: [...all].sort((a, b) => b.timestamp - a.timestamp),
+    chronological: [...all].sort((a, b) => a.timestamp - b.timestamp),
+    liveEventCount: liveNodes.length,
+    archiveEventCount: archiveNodes.length,
+  };
+}
+
+export function enrichCase(caseDef, articles = []) {
+  const matchedArticles = matchCaseArticles(caseDef, articles);
+  const facts = extractCaseFacts(matchedArticles);
+  const timelineData = buildMergedCaseTimeline(caseDef, matchedArticles);
+  const uniqueSources = [...new Set(matchedArticles.map((a) => a.source).filter(Boolean))];
+
+  let autoSummaryLine = 'No new live articles in the current feed window; showing verified archive timeline.';
+  if (matchedArticles.length > 0) {
+    const newest = matchedArticles[0];
+    const agencyPart = facts.agencies.length > 0
+      ? ` Key bodies: ${facts.agencies.slice(0, 3).join(', ')}.`
+      : '';
+    autoSummaryLine = `Latest: ${newest.source} (${newest.timeAgo || 'recent'}) — ${matchedArticles.length} live report${matchedArticles.length === 1 ? '' : 's'} from ${uniqueSources.length} source${uniqueSources.length === 1 ? '' : 's'}.${agencyPart}`;
+  }
+
+  return {
+    ...caseDef,
+    matchedArticles,
+    sourceCount: uniqueSources.length,
+    facts,
+    timelineData,
+    autoSummaryLine,
+  };
+}
+
+export function discoverEmergingCases(articles = [], clusters = [], existingCases = []) {
+  const existingTokenSet = new Set();
+  for (const c of existingCases) {
+    for (const kw of [...(c.keywords || []), ...(c.nepaliKeywords || [])]) {
+      for (const tok of tokenizeTitle(kw)) existingTokenSet.add(tok);
+    }
+  }
+
+  const candidates = [];
+  for (const cl of clusters) {
+    if (cl.sourceCount < 2) continue;
+    if (!EMERGING_RE.test(cl.headline)) continue;
+    const toks = tokenizeTitle(cl.headline);
+    const overlapExisting = toks.filter((t) => existingTokenSet.has(t)).length;
+    if (overlapExisting >= 2) continue;
+
+    const topKeywords = toks.slice(0, 4);
+    if (topKeywords.length < 2) continue;
+
+    candidates.push({
+      id: `em-${cl.id}`,
+      title: cl.headline,
+      summary: (cl.lead?.description || cl.headline).slice(0, 260),
+      keywords: topKeywords,
+      nepaliKeywords: [],
+      entities: [],
+      minScore: 2,
+      isEmerging: true,
+      sourceCount: cl.sourceCount,
+      articleCount: cl.articles.length,
+      timeline: cl.articles.slice(0, 3).map((a) => ({
+        date: (new Date(a.date || Date.now())).toISOString().slice(0, 10),
+        text: `${a.source}: ${a.title}`,
+      })),
+    });
+    if (candidates.length >= 5) break;
+  }
+  return candidates;
+}

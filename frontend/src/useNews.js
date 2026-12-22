@@ -10,11 +10,37 @@ import { API_BASE_URL, WS_BASE_URL } from './config.js';
 const BACKEND_URL  = API_BASE_URL;
 const WS_URL       = WS_BASE_URL;
 const CACHE_KEY    = 'ncig_v5_cache';
-const CACHE_TTL    = 9 * 60_000;       // 9 min cache (aligns with 10 min refresh)
-const REFRESH_MS   = 60_000;          // 60-second SWR background polling
+const CACHE_TTL    = 9 * 60_000;       // 9 min cache
+const REFRESH_MS   = 5 * 60_000;       // 5-min silent SWR background refresh
 const TIMEOUT_MS   = 15000;
 const IMAGE_FETCH_LIMIT = 60;
 const IMAGE_CONCURRENCY = 6;
+
+function articlesSignature(list = []) {
+  if (!Array.isArray(list) || list.length === 0) return '0';
+  const head = list.slice(0, 12).map((a) => `${a.id}:${a.hasRealImage ? 1 : 0}`).join('|');
+  return `${list.length}#${head}`;
+}
+
+function mergeArticles(existing = [], incoming = []) {
+  const byId = new Map();
+  // Prefer existing items' resolved image URLs if incoming lacks one
+  for (const a of existing) {
+    if (a?.id) byId.set(a.id, a);
+  }
+  for (const a of incoming) {
+    if (!a?.id) continue;
+    const prev = byId.get(a.id);
+    if (prev && prev.hasRealImage && !a.hasRealImage) {
+      byId.set(a.id, { ...a, imageUrl: prev.imageUrl, hasRealImage: true });
+    } else {
+      byId.set(a.id, a);
+    }
+  }
+  return [...byId.values()]
+    .sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0))
+    .slice(0, 1000);
+}
 
 // -- LocalStorage Cache ---------------------------------------
 function readCache() {
@@ -178,27 +204,64 @@ export function useNews() {
   const wsEnabledRef = useRef(false);
   const toastTimerRef = useRef(null);
   const imageCacheRef = useRef(new Map());
+  const inFlightRef   = useRef(false);
+  const articlesRef   = useRef([]);
+  const lastSigRef    = useRef('0');
+
+  useEffect(() => {
+    articlesRef.current = articles;
+  }, [articles]);
+
+  const commitArticles = useCallback((nextList) => {
+    const clean = dedup(nextList);
+    const sig = articlesSignature(clean);
+    if (sig === lastSigRef.current) return false;
+    lastSigRef.current = sig;
+    articlesRef.current = clean;
+    setArticles(clean);
+    return true;
+  }, []);
 
   const enhanceImages = useCallback(async (items = []) => {
     if (!items.length) return;
-    // Bound cache size to avoid unbounded memory growth
     if (imageCacheRef.current.size > 500) {
       imageCacheRef.current.clear();
     }
     const toFetch = [];
-    const cachedUpdates = new Map();
+    const pendingUpdates = new Map();
     items.forEach(a => {
       if (!a?.link || a.hasRealImage) return;
       if (imageCacheRef.current.has(a.link)) {
         const cached = imageCacheRef.current.get(a.link);
-        if (cached) cachedUpdates.set(a.link, cached);
+        if (cached) pendingUpdates.set(a.link, cached);
         return;
       }
       if (toFetch.length < IMAGE_FETCH_LIMIT) toFetch.push(a);
     });
-    if (cachedUpdates.size > 0 && mountedRef.current) {
-      setArticles(prev => prev.map(p => cachedUpdates.has(p.link) ? { ...p, imageUrl: cachedUpdates.get(p.link), hasRealImage: true } : p));
-    }
+
+    const flushImageUpdates = (map) => {
+      if (!map.size || !mountedRef.current) return;
+      const batch = new Map(map);
+      map.clear();
+      setArticles(prev => {
+        let changed = false;
+        const next = prev.map(p => {
+          if (!batch.has(p.link)) return p;
+          const url = batch.get(p.link);
+          if (p.hasRealImage && p.imageUrl === url) return p;
+          changed = true;
+          return { ...p, imageUrl: url, hasRealImage: true };
+        });
+        if (changed) {
+          lastSigRef.current = articlesSignature(next);
+          articlesRef.current = next;
+          return next;
+        }
+        return prev;
+      });
+    };
+
+    if (pendingUpdates.size > 0) flushImageUpdates(pendingUpdates);
     if (!toFetch.length) return;
 
     let idx = 0;
@@ -208,11 +271,14 @@ export function useNews() {
         const img = await fetchOgImage(article.link);
         imageCacheRef.current.set(article.link, img || null);
         if (img && mountedRef.current) {
-          setArticles(prev => prev.map(p => p.link === article.link ? { ...p, imageUrl: img, hasRealImage: true } : p));
+          pendingUpdates.set(article.link, img);
+          // Batch updates every 6 images instead of re-rendering per image
+          if (pendingUpdates.size >= 6) flushImageUpdates(pendingUpdates);
         }
       }
     };
     await Promise.all(Array.from({ length: IMAGE_CONCURRENCY }, worker));
+    flushImageUpdates(pendingUpdates);
   }, []);
 
   // -- WebSocket connection (gated on wsEnabled or explicit VITE_WS_BASE_URL) --
@@ -243,11 +309,12 @@ export function useNews() {
             }, 6000);
             fetchFromBackend().then(({ articles, feedStatus }) => {
               if (!mountedRef.current) return;
-              setArticles(dedup(articles));
+              const merged = mergeArticles(articlesRef.current, articles);
+              commitArticles(merged);
               setFeedStatus(feedStatus);
               setLastUpdated(new Date());
-              writeCache(articles, feedStatus);
-              enhanceImages(articles);
+              writeCache(merged, feedStatus);
+              enhanceImages(merged);
             }).catch(() => {});
           }
         } catch { /* bad JSON */ }
@@ -265,14 +332,14 @@ export function useNews() {
 
       ws.onerror = () => ws.close();
     } catch { /* WS not available */ }
-  }, [enhanceImages]);
+  }, [enhanceImages, commitArticles]);
 
-  const fetchClientFallback = useCallback(async () => {
-    console.log('[useNews] Using client-side RSS fallback');
+  const fetchClientFallback = useCallback(async ({ isBackground = false, showProgress = true } = {}) => {
+    const hasExisting = articlesRef.current.length > 0;
     const localArticles = [];
     const status = {};
     let done = 0;
-    setProgress({ done: 0, total: RSS_FEEDS.length });
+    if (showProgress) setProgress({ done: 0, total: RSS_FEEDS.length });
 
     await Promise.race([
       Promise.allSettled(
@@ -282,10 +349,11 @@ export function useNews() {
             done++;
             status[feed.id] = { ok: result.ok, count: result.items.length, name: feed.name, type: feed.type };
             if (result.ok) localArticles.push(...result.items);
-            setProgress(p => ({ ...p, done }));
-            if (done % 4 === 0) {
-              const snap = dedup([...localArticles].sort((a, b) => new Date(b.date) - new Date(a.date)));
-              setArticles(snap);
+            if (showProgress) setProgress(p => ({ ...p, done }));
+            // Only stream partial snapshots on true initial empty load — never wipe existing articles mid-refresh
+            if (!isBackground && !hasExisting && done % 6 === 0) {
+              const snap = [...localArticles].sort((a, b) => new Date(b.date) - new Date(a.date));
+              commitArticles(snap);
               setFeedStatus({ ...status });
             }
           })
@@ -295,68 +363,88 @@ export function useNews() {
     ]);
 
     if (!mountedRef.current) return;
-    const final = dedup(localArticles.sort((a, b) => new Date(b.date) - new Date(a.date)));
-    setArticles(final);
-    setFeedStatus({ ...status });
-    setLastUpdated(new Date());
-    writeCache(final, status, 'client');
-    enhanceImages(final);
-  }, [enhanceImages]);
-  // -- Main fetch function ----------------------------------
-  const fetch_ = useCallback(async (isRefresh = false) => {
-    if (!mountedRef.current) return;
+    const merged = hasExisting
+      ? mergeArticles(articlesRef.current, localArticles)
+      : dedup([...localArticles].sort((a, b) => new Date(b.date) - new Date(a.date)));
 
-    // 1. Show cached data instantly
-    const cached = readCache();
-    if (cached && !isRefresh) {
-      setArticles(Array.isArray(cached.articles) ? cached.articles : []);
-      setFeedStatus(cached.feedStatus || {});
-      setLoading(false);
-      setIsRefreshing(true);
-    } else if (!isRefresh) {
-      setLoading(true);
-    } else {
-      setIsRefreshing(true);
-    }
-
-    // 2. Direct fetch from Turso-backed /api/articles
-    try {
-      const [health, apiData] = await Promise.all([
-        checkBackendHealth(),
-        fetchFromBackend(),
-      ]);
-      if (!mountedRef.current) return;
-      wsEnabledRef.current = health.wsEnabled;
-      const { articles, feedStatus } = apiData;
-      if (!articles || articles.length === 0) {
-        throw new Error('No articles returned from API');
-      }
-      const unique = dedup(articles);
-      setArticles(unique);
-      setFeedStatus(feedStatus);
-      setBackendOnline(true);
+    // Only replace feedStatus if we actually got usable responses
+    if (merged.length > 0) {
+      commitArticles(merged);
+      setFeedStatus(prev => ({ ...prev, ...status }));
       setLastUpdated(new Date());
-      const feedTotal = Object.keys(feedStatus).length || RSS_FEEDS.length;
-      setProgress({ done: feedTotal, total: feedTotal });
-      writeCache(unique, feedStatus, 'backend');
-      connectWS();
-      enhanceImages(unique);
-    } catch (err) {
-      console.warn('[API fetch failed, falling back to client]', err.message);
-      setBackendOnline(false);
-      await fetchClientFallback();
+      writeCache(merged, status, 'client');
+      enhanceImages(merged);
     }
+  }, [enhanceImages, commitArticles]);
 
-    if (mountedRef.current) {
-      setLoading(false);
-      setIsRefreshing(false);
+  // -- Main fetch function ----------------------------------
+  const fetch_ = useCallback(async (isRefresh = false, { manual = false } = {}) => {
+    if (!mountedRef.current || inFlightRef.current) return;
+    // Skip silent auto-refresh when tab is hidden
+    if (isRefresh && !manual && typeof document !== 'undefined' && document.hidden) return;
+
+    inFlightRef.current = true;
+    const isSilentBg = isRefresh && !manual;
+
+    try {
+      // 1. Show cached data instantly on first load
+      const cached = readCache();
+      if (cached && !isRefresh) {
+        commitArticles(Array.isArray(cached.articles) ? cached.articles : []);
+        setFeedStatus(cached.feedStatus || {});
+        setLoading(false);
+        // Cache is still fresh — don't immediately re-hammer 40 RSS feeds on page load
+        setIsRefreshing(false);
+        inFlightRef.current = false;
+        return;
+      } else if (!isRefresh) {
+        setLoading(true);
+      } else if (manual) {
+        setIsRefreshing(true);
+      }
+
+      // 2. Direct fetch from Turso-backed /api/articles
+      try {
+        const [health, apiData] = await Promise.all([
+          checkBackendHealth(),
+          fetchFromBackend(),
+        ]);
+        if (!mountedRef.current) return;
+        wsEnabledRef.current = health.wsEnabled;
+        const { articles: apiArticles, feedStatus: apiStatus } = apiData;
+        if (!apiArticles || apiArticles.length === 0) {
+          throw new Error('No articles returned from API');
+        }
+        const merged = articlesRef.current.length > 0 && isRefresh
+          ? mergeArticles(articlesRef.current, apiArticles)
+          : dedup(apiArticles);
+        commitArticles(merged);
+        setFeedStatus(apiStatus);
+        setBackendOnline(true);
+        setLastUpdated(new Date());
+        const feedTotal = Object.keys(apiStatus).length || RSS_FEEDS.length;
+        setProgress({ done: feedTotal, total: feedTotal });
+        writeCache(merged, apiStatus, 'backend');
+        connectWS();
+        enhanceImages(merged);
+      } catch (err) {
+        if (!isSilentBg) console.warn('[API fetch failed, falling back to client]', err.message);
+        setBackendOnline(false);
+        await fetchClientFallback({ isBackground: isRefresh, showProgress: !isSilentBg });
+      }
+    } finally {
+      inFlightRef.current = false;
+      if (mountedRef.current) {
+        setLoading(false);
+        setIsRefreshing(false);
+      }
     }
-  }, [connectWS, fetchClientFallback, enhanceImages]);
+  }, [connectWS, fetchClientFallback, enhanceImages, commitArticles]);
 
   useEffect(() => {
     mountedRef.current = true;
     fetch_(false);
-    intervalRef.current = setInterval(() => fetch_(true), REFRESH_MS);
+    intervalRef.current = setInterval(() => fetch_(true, { manual: false }), REFRESH_MS);
     return () => {
       mountedRef.current = false;
       clearInterval(intervalRef.current);
@@ -375,7 +463,7 @@ export function useNews() {
 
   return {
     articles, loading, isRefreshing, feedStatus, lastUpdated,
-    refetch: () => fetch_(true),
+    refetch: () => fetch_(true, { manual: true }),
     progress, connectedFeeds, govFeeds, mediaFeeds, intlFeeds,
     totalFeeds,
     backendOnline, wsConnected, newArticleToast,

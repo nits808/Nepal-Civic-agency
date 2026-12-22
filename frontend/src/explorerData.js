@@ -4,6 +4,9 @@ export const EXPLORER_CASES = [
     title: '100 KG Gold Smuggling Case',
     summary: 'A major investigation involving the Tribhuvan International Airport customs where approximately 100 kg of gold was smuggled hidden in motorcycle brake shoes. Exposing transnational smuggling syndicates and alleged political complicity.',
     keywords: ['gold smuggling', '100 kg', 'sun kanda', 'brake shoe', 'airport customs', 'gold scam'],
+    nepaliKeywords: ['सुन काण्ड', '१०० किलो सुन', 'सुन तस्करी'],
+    entities: ['CIB', 'DRI', 'TIA', 'Supreme Court', 'Parliament', 'Nepal Police'],
+    minScore: 2,
     timeline: [
       { date: '2023-07-18', text: 'DRI seizes roughly 100 kg of gold outside TIA customs hidden inside brake shoes.' },
       { date: '2023-08-06', text: 'Central Investigation Bureau (CIB) takes over the investigation from DRI.' },
@@ -16,6 +19,9 @@ export const EXPLORER_CASES = [
     title: 'Fake Bhutanese Refugee Scam',
     summary: 'A massive racket involving high-profile political figures and bureaucrats who extorted millions from Nepali citizens by promising to send them to the US by falsifying their identities as Bhutanese refugees.',
     keywords: ['bhutanese refugee', 'refugee scam', 'bal krishna khand', 'top bahadur', 'fake refugee'],
+    nepaliKeywords: ['भुटानी शरणार्थी', 'नक्कली भुटानी', 'शरणार्थी प्रकरण'],
+    entities: ['Patan High Court', 'Supreme Court', 'District Court', 'Nepal Police', 'Home Ministry', 'Attorney General'],
+    minScore: 2,
     timeline: [
       { date: '2023-03-26', text: 'Arrest of key middlemen initiates the exposure of the scam.' },
       { date: '2023-05-10', text: 'Former Home Minister Bal Krishna Khand arrested.' },
@@ -27,7 +33,10 @@ export const EXPLORER_CASES = [
     id: 'c3',
     title: 'Cooperative Funds Embezzlement Crisis',
     summary: 'Multiple savings and credit cooperatives across the country faced severe liquidity crises due to the embezzlement of depositors funds by operators, triggering massive public outcry.',
-    keywords: ['cooperative', 'sahakari', 'embezzlement', 'lamichhane', 'gb rai', 'depositors'],
+    keywords: ['cooperative', 'sahakari', 'embezzlement', 'lamichhane', 'gb rai', 'depositors', 'cooperative fraud', 'cooperative scam'],
+    nepaliKeywords: ['सहकारी', 'सहकारी ठगी', 'बचतकर्ता'],
+    entities: ['Parliament', 'CIB', 'Nepal Police', 'Supreme Court', 'District Court', 'Interpol'],
+    minScore: 2,
     timeline: [
       { date: '2023-10-15', text: 'Protests by cooperative victims intensify across Kathmandu demanding return of savings.' },
       { date: '2024-03-01', text: 'Police issue interpol notices for absconding cooperative directors.' },

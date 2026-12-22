@@ -24,7 +24,7 @@
   <line x1="-50" y1="450" x2="450" y2="-50" stroke="#DC143C" stroke-opacity="0.12" stroke-width="2" />
   <line x1="50" y1="500" x2="550" y2="0" stroke="#DC143C" stroke-opacity="0.08" stroke-width="1.5" />
 
-  <!-- Centered Emblem & Details (Optimized for both 16:9 Widescreen AND Square Thumbnails!) -->
+  <!-- Centered Emblem &amp; Details (Optimized for both 16:9 Widescreen AND Square Thumbnails!) -->
   <g transform="translate(400, 225)" text-anchor="middle">
     <!-- Center Glow Circle -->
     <circle cx="0" cy="-25" r="110" fill="#DC143C" fill-opacity="0.22" filter="blur(20px)" />

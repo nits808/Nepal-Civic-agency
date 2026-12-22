@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { useNews } from './useNews.js';
 import { RSS_FEEDS, FEED_TYPES } from './data.js';
 import FrontPage from './FrontPage.jsx';
@@ -36,6 +36,9 @@ const ExplorerPage = lazy(() =>
 );
 const ProjectsPage = lazy(() =>
   import('./ProjectsPage.jsx').then((m) => ({ default: m.ProjectsPage }))
+);
+const StoryArticlePage = lazy(() =>
+  import('./StoryArticlePage.jsx').then((m) => ({ default: m.StoryArticlePage }))
 );
 const SentimentPage = lazy(() => import('./SentimentPage.jsx'));
 const SourceManager  = lazy(() => import('./SourceManager.jsx'));
@@ -82,17 +85,24 @@ function getInitialSidebar() {
   return typeof window !== 'undefined' && window.innerWidth > 768;
 }
 
-const VALID_PAGES = new Set(NAV.map(n => n.id));
+const VALID_PAGES = new Set([...NAV.map(n => n.id), 'story']);
+
+function parseHashRoute() {
+  if (typeof window === 'undefined') return { page: 'front', params: new URLSearchParams() };
+  const raw = window.location.hash.replace(/^#\/?/, '').trim();
+  const [pagePart, queryPart = ''] = raw.split('?');
+  const page = VALID_PAGES.has(pagePart) ? pagePart : 'front';
+  return { page, params: new URLSearchParams(queryPart) };
+}
 
 function getInitialPage() {
-  if (typeof window === 'undefined') return 'front';
-  const hash = window.location.hash.replace(/^#\/?/, '').trim();
-  return VALID_PAGES.has(hash) ? hash : 'front';
+  return parseHashRoute().page;
 }
 
 export default function App() {
   const [page, setPage] = useState(getInitialPage);
   const { openModal } = useModal();
+  const handledDeepLinkRef = useRef(null);
   const {
     articles, loading, isRefreshing, feedStatus, lastUpdated, refetch,
     progress, connectedFeeds, govFeeds, mediaFeeds, intlFeeds, totalFeeds,
@@ -105,22 +115,35 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);             // mobile drawer
   const [cmdOpen,        setCmdOpen]        = useState(false);
 
-  // Sync URL hash for back/forward & shareable panel links
+  // Sync URL hash for back/forward & shareable deep links (#/front?article=...)
   useEffect(() => {
     const onHash = () => {
-      const h = window.location.hash.replace(/^#\/?/, '').trim();
-      if (VALID_PAGES.has(h)) setPage(h);
+      const { page: nextPage } = parseHashRoute();
+      setPage(nextPage);
     };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
   useEffect(() => {
-    const targetHash = `#/${page}`;
-    if (window.location.hash !== targetHash) {
-      window.history.replaceState(null, '', targetHash);
+    const { page: currentHashPage } = parseHashRoute();
+    if (currentHashPage !== page) {
+      window.history.replaceState(null, '', `#/${page}`);
     }
   }, [page]);
+
+  // Redirect legacy #/front?article=<id> links straight to full original article page (#/story?id=<id>)
+  useEffect(() => {
+    if (!articles.length) return;
+    const { page: routePage, params } = parseHashRoute();
+    const articleId = params.get('article');
+    if (routePage === 'front' && articleId && handledDeepLinkRef.current !== articleId) {
+      handledDeepLinkRef.current = articleId;
+      window.history.replaceState(null, '', `#/story?id=${encodeURIComponent(articleId)}`);
+      setPage('story');
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, [articles, page, openModal]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -173,6 +196,7 @@ export default function App() {
       case 'sentiment': return <SentimentPage articles={articles} />;
       case 'explorer':  return <ExplorerPage articles={articles} />;
       case 'chat':      return <ChatPage articles={articles} />;
+      case 'story':     return <StoryArticlePage articles={articles} loading={loading} setPage={navigate} />;
       default:          return <DashboardPage articles={articles} loading={loading} lastUpdated={lastUpdated} refetch={refetch} progress={progress} totalFeeds={totalFeeds} />;
     }
   };
@@ -193,7 +217,9 @@ export default function App() {
       {(loading || isRefreshing) && (
         <div style={{ padding: '8px 16px', borderBottom: '1px solid var(--border)' }}>
           <div style={{ fontSize: '0.65rem', color: 'var(--text-4)', marginBottom: 5 }}>
-            {loading ? `Fetching ${progress.done}/${totalFeeds} feeds…` : `Syncing ${progress.done}/${totalFeeds}…`}
+            {loading
+              ? `Fetching ${Math.min(progress.done, totalFeeds)}/${totalFeeds} feeds…`
+              : `Syncing ${Math.min(progress.done, totalFeeds)}/${totalFeeds}…`}
           </div>
           <div className="progress-rail">
             <div className="progress-fill" style={{ width: `${pct}%` }} />

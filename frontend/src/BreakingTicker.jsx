@@ -65,13 +65,12 @@ function TickerItem({ article, onClick, isDuplicate = false }) {
     >
       <span className="ticker-src-badge">
         {initials}
-        {verified && <span className="verified-tick" style={{ fontSize:'0.7em', marginLeft:'1px', color:'white' }}>✓</span>}
+        {verified && <span className="ticker-verified" aria-label="Verified">✓</span>}
       </span>
-      {urgent && <span className="ticker-fire">🔥</span>}
+      {urgent && <span className="ticker-urgent-tag">URGENT</span>}
       <span className="ticker-title">{article.title}</span>
-      <span className="ticker-sep">·</span>
       <span className="ticker-time">{article.timeAgo || 'just now'}</span>
-      <span className="ticker-dot-sep">⬥</span>
+      <span className="ticker-dot-sep" aria-hidden="true">•</span>
     </span>
   );
 }
@@ -95,7 +94,7 @@ export default function BreakingTicker({ articles }) {
 
   return (
     <>
-      {/* ── Breaking ticker bar ─────────────────────────────── */}
+      {/* ── Modern Breaking News Strip ──────────────────────── */}
       <div
         className={`breaking-ticker-bar ${paused ? 'paused' : ''}`}
         onMouseEnter={() => setPaused(true)}
@@ -104,8 +103,10 @@ export default function BreakingTicker({ articles }) {
         onTouchEnd={() => setPaused(false)}
       >
         <div className="breaking-label">
-          <span className="breaking-dot" />
-          BREAKING
+          <span className="ticker-live-pill">
+            <span className="breaking-dot" />
+            LIVE
+          </span>
         </div>
 
         <div className="breaking-scroll-wrap" ref={scrollRef}>

@@ -2,116 +2,17 @@ import React, { useMemo, useState as useStateInner, useCallback } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, Cell } from 'recharts';
 import { CAT_COLORS, CAT_ICONS, RSS_FEEDS, FEED_TYPES, PROVINCES } from './data.js';
-import { API_BASE_URL } from './config.js';
+import { clusterArticles as buildStoryClusters } from './utils/clustering.js';
+import NewsroomArticleView from './components/NewsroomArticleView.jsx';
 
-// ─────────────────────────────────────────────────────────────────
-// STORY CLUSTERING UTILITIES
-// ─────────────────────────────────────────────────────────────────
+const VALID_ANALYTICS_TABS = ['newsroom', 'overview', 'stories', 'policies', 'officials', 'sources'];
 
-const STOP_WORDS = new Set([
-  'the','a','an','and','or','but','in','on','at','to','for','of','with',
-  'is','are','was','were','has','have','had','be','been','by','from',
-  'that','this','it','its','as','up','out','if','about','into','than',
-  'then','so','no','not','do','did','will','would','can','could','may',
-  'must','shall','should','over','after','where','when','who','what',
-  'how','new','says','said','will','also','nepal','nepali','report',
-  'news','update','latest','today','daily','weekly','monday','tuesday',
-  'wednesday','thursday','friday','saturday','sunday','am','pm',
-  'government','गर्न','भएको','रहेको','छ','छन्','गरेको','भन्दा',
-]);
-
-function tokenize(title) {
-  return title
-    .toLowerCase()
-    .replace(/[^a-z0-9\u0900-\u097f\s]/g, ' ')
-    .split(/\s+/)
-    .filter(w => w.length > 2 && !STOP_WORDS.has(w));
-}
-
-function clusterArticles(articles) {
-  if (!articles || articles.length === 0) return [];
-
-  // Build keyword → article index
-  const kwIndex = {};
-  articles.forEach((a, idx) => {
-    const tokens = tokenize(a.title || '');
-    tokens.forEach(kw => {
-      if (!kwIndex[kw]) kwIndex[kw] = new Set();
-      kwIndex[kw].add(idx);
-    });
-  });
-
-  // Only keep keywords that appear in 2+ articles (shared signal)
-  const sharedKws = Object.entries(kwIndex).filter(([, s]) => s.size >= 2);
-
-  // Union-Find for grouping
-  const parent = articles.map((_, i) => i);
-  function find(x) { return parent[x] === x ? x : (parent[x] = find(parent[x])); }
-  function union(a, b) { parent[find(a)] = find(b); }
-
-  sharedKws.forEach(([, idxSet]) => {
-    const arr = [...idxSet];
-    for (let i = 1; i < arr.length; i++) union(arr[0], arr[i]);
-  });
-
-  // Group by root
-  const groupMap = {};
-  articles.forEach((a, idx) => {
-    const root = find(idx);
-    if (!groupMap[root]) groupMap[root] = [];
-    groupMap[root].push(a);
-  });
-
-  // Build cluster objects, skip singletons
-  return Object.values(groupMap)
-    .filter(group => group.length >= 2)
-    .map(group => {
-      const sorted = [...group].sort((a, b) => new Date(a.date) - new Date(b.date));
-      const latest = sorted[sorted.length - 1];
-      const earliest = sorted[0];
-
-      // Headline: most common token across all titles
-      const tokenFreq = {};
-      group.forEach(a => {
-        const toks = tokenize(a.title || '');
-        toks.forEach(t => { tokenFreq[t] = (tokenFreq[t] || 0) + 1; });
-      });
-      const topTokens = Object.entries(tokenFreq)
-        .filter(([, c]) => c >= 2)
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 4)
-        .map(([w]) => w);
-
-      // Use the title with the most keyword overlaps as cluster headline
-      let headline = latest.title;
-      let maxOverlap = 0;
-      group.forEach(a => {
-        const toks = new Set(tokenize(a.title || ''));
-        const overlap = topTokens.filter(t => toks.has(t)).length;
-        if (overlap > maxOverlap) { maxOverlap = overlap; headline = a.title; }
-      });
-
-      // Story age in days
-      const latestDate = new Date(latest.date);
-      const ageDays = (Date.now() - latestDate.getTime()) / 86400000;
-      const status = ageDays < 2 ? 'developing' : ageDays < 7 ? 'maturing' : 'archived';
-
-      // Unique sources
-      const sources = [...new Set(group.map(a => a.source))];
-
-      // Category: most common
-      const catFreq = {};
-      group.forEach(a => { catFreq[a.category] = (catFreq[a.category] || 0) + 1; });
-      const category = Object.entries(catFreq).sort((a, b) => b[1] - a[1])[0]?.[0] || 'politics';
-
-      return { headline, articles: sorted, status, sources, category, ageDays, latestDate, earliestDate: new Date(earliest.date) };
-    })
-    .sort((a, b) => {
-      // Sort: developing first, then by article count
-      const statusOrder = { developing: 0, maturing: 1, archived: 2 };
-      const sd = statusOrder[a.status] - statusOrder[b.status];
-      return sd !== 0 ? sd : b.articles.length - a.articles.length;
-    });
+function readAnalyticsTab() {
+  if (typeof window === 'undefined') return 'newsroom';
+  const raw = window.location.hash.replace(/^#\/?/, '');
+  const query = raw.split('?')[1] || '';
+  const t = new URLSearchParams(query).get('tab');
+  return VALID_ANALYTICS_TABS.includes(t) ? t : 'newsroom';
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -267,49 +168,13 @@ function StoriesTab({ articles }) {
   const [search,     setSearch]     = useStateInner('');
 
   const clusters = useMemo(() => {
-    const list = Array.isArray(articles) ? articles : [];
-    const STOP = new Set(['the','and','for','with','from','that','this','are','was','were','has','have','nepal','says','news','over','into','amid','after']);
-    const tokenize = (title) => new Set(
-      String(title || '').toLowerCase()
-        .replace(/[^\w\s\u0900-\u097f]/g, ' ')
-        .split(/\s+/)
-        .filter((w) => w.length > 2 && !STOP.has(w))
-    );
-    const items = list.slice(0, 250).map((a) => ({ a, tok: tokenize(a.title) }));
-    const used = new Set();
-    const out = [];
-    const now = Date.now();
-    for (let i = 0; i < items.length; i++) {
-      if (used.has(i)) continue;
-      used.add(i);
-      const group = [items[i].a];
-      for (let j = i + 1; j < items.length; j++) {
-        if (used.has(j)) continue;
-        if (items[i].a.category !== items[j].a.category) continue;
-        let inter = 0;
-        for (const t of items[i].tok) if (items[j].tok.has(t)) inter++;
-        const union = items[i].tok.size + items[j].tok.size - inter;
-        if (union > 0 && inter / union >= 0.35) {
-          group.push(items[j].a);
-          used.add(j);
-        }
-      }
-      group.sort((x, y) => new Date(y.date || 0) - new Date(x.date || 0));
-      const lead = group[0];
-      const latestDate = new Date(lead.date || 0).getTime() || 0;
-      const ageH = (now - latestDate) / 3_600_000;
-      const status = ageH < 12 ? 'developing' : ageH < 48 ? 'maturing' : 'archived';
-      out.push({
-        id: `cl-${lead.id || i}`,
-        headline: lead.title,
-        category: lead.category || 'politics',
-        sources: [...new Set(group.map((g) => g.source).filter(Boolean))],
-        articles: group,
-        latestDate,
-        status,
-      });
-    }
-    return out.sort((x, y) => y.latestDate - x.latestDate);
+    const raw = buildStoryClusters(articles, { threshold: 0.32, maxItems: 300 });
+    return raw.map((c) => ({
+      ...c,
+      // Reverse to oldest -> newest for StoryClusterCard ("First report" -> "Latest")
+      articles: [...c.articles].reverse(),
+      latestDate: c.latestMs || 0,
+    }));
   }, [articles]);
 
 
@@ -468,10 +333,13 @@ const TTip = ({active,payload}) => {
 };
 
 export function AnalyticsPage({ articles, feedStatus = {} }) {
-  const [tab, setTab] = React.useState('overview');
-  const [clusters, setClusters] = React.useState([]);
-  React.useEffect(() => {
-    fetch(`${API_BASE_URL}/api/clusters?limit=500`).then(r=>r.json()).then(d=>setClusters(d.clusters||[])).catch(e=>console.error(e));
+  const [tab, setTab] = React.useState(readAnalyticsTab);
+
+  const selectTab = useCallback((nextTab) => {
+    setTab(nextTab);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState(null, '', `#/analytics?tab=${encodeURIComponent(nextTab)}`);
+    }
   }, []);
 
   const catData = useMemo(() => {
@@ -526,17 +394,20 @@ export function AnalyticsPage({ articles, feedStatus = {} }) {
       {/* Tab buttons */}
       <div className="tabs">
         {[
-          { id:'overview',  label:'📊 Overview'  },
-          { id:'stories',   label:'🧵 Stories'   },
-          { id:'policies',  label:'📋 Policies'  },
-          { id:'officials', label:'🏆 Officials' },
-          { id:'sources',   label:'📡 Sources'   },
+          { id:'newsroom',  label:'📰 Newsroom Brief' },
+          { id:'overview',  label:'📊 Overview'       },
+          { id:'stories',   label:'🧵 Stories'        },
+          { id:'policies',  label:'📋 Policies'       },
+          { id:'officials', label:'🏆 Officials'      },
+          { id:'sources',   label:'📡 Sources'        },
         ].map(t => (
-          <button key={t.id} className={`tab-btn ${tab===t.id?'active':''}`} onClick={()=>setTab(t.id)}>
+          <button key={t.id} className={`tab-btn ${tab===t.id?'active':''}`} onClick={()=>selectTab(t.id)}>
             {t.label}
           </button>
         ))}
       </div>
+
+      {tab === 'newsroom' && <NewsroomArticleView articles={articles} />}
 
       {tab === 'stories' && <StoriesTab articles={articles} />}
 
@@ -733,8 +604,8 @@ export function AnalyticsPage({ articles, feedStatus = {} }) {
                     </td>
                     <td>
                       <span style={{fontWeight:700,fontSize:'0.78rem',
-                        color:o.trend.startsWith('+')?'#10b981':'#ef4444'}}>
-                        {o.trend.startsWith('+')?'↑':'↓'} {o.trend}
+                        color:o.trend.startsWith('+')?'#10b981':o.trend.startsWith('-')?'#ef4444':'var(--text-3)'}}>
+                        {o.trend.startsWith('+')?'↑':o.trend.startsWith('-')?'↓':'→'} {o.trend}
                       </span>
                     </td>
                     <td className="muted small">{o.decisions} decisions</td>
@@ -760,8 +631,8 @@ export function AnalyticsPage({ articles, feedStatus = {} }) {
                     </td>
                     <td>
                       <span style={{fontWeight:700,fontSize:'0.78rem',
-                        color:o.trend.startsWith('+')?'#10b981':'#ef4444'}}>
-                        {o.trend.startsWith('+')?'↑':'↓'} {o.trend}
+                        color:o.trend.startsWith('+')?'#10b981':o.trend.startsWith('-')?'#ef4444':'var(--text-3)'}}>
+                        {o.trend.startsWith('+')?'↑':o.trend.startsWith('-')?'↓':'→'} {o.trend}
                       </span>
                     </td>
                     <td className="muted small">{o.decisions} decisions</td>
@@ -807,8 +678,8 @@ export function AnalyticsPage({ articles, feedStatus = {} }) {
                 {RSS_FEEDS.map((f,i) => {
                   const s     = feedStatus[f.id];
                   const count = articles.filter(a => a.source === f.name).length;
-                  const typeColors = {media:'#1a6aff',govt:'#DC143C',intl:'#7c3aed',dev:'#059669',regional:'#d97706',tv:'#ef4444'};
-                  const typeIcons  = {media:'📰',govt:'🏛️',intl:'🌐',dev:'🌱',regional:'📍',tv:'📺'};
+                  const typeColors = {media:'#1a6aff',govt:'#DC143C',intl:'#7c3aed',regional:'#d97706',tv:'#ef4444'};
+                  const typeIcons  = {media:'📰',govt:'🏛️',intl:'🌐',regional:'📍',tv:'📺'};
                   return (
                     <tr key={i}>
                       <td className="muted smaller mono">{i+1}</td>

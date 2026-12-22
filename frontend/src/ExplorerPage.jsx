@@ -1,7 +1,38 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { isLikelyGovDecisionArticle, scorePublicImpact } from './data.js';
 import { FeedItem } from './Dashboard.jsx';
 import { EXPLORER_CASES, EXPLORER_POLICIES, EXPLORER_HISTORY } from './explorerData.js';
+import { clusterArticles } from './utils/clustering.js';
+import { enrichCase, discoverEmergingCases } from './utils/caseEngine.js';
+import { buildDeepLink } from './utils/socialPostEngine.js';
+import { useModal } from './ModalContext.jsx';
+
+const CUSTOM_CASES_KEY = 'ncig_custom_cases_v1';
+
+function readCustomCases() {
+  try {
+    const raw = localStorage.getItem(CUSTOM_CASES_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeCustomCases(cases) {
+  try {
+    localStorage.setItem(CUSTOM_CASES_KEY, JSON.stringify(cases.slice(0, 20)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readExplorerHashParams() {
+  if (typeof window === 'undefined') return new URLSearchParams();
+  const raw = window.location.hash.replace(/^#\/?/, '');
+  const query = raw.split('?')[1] || '';
+  return new URLSearchParams(query);
+}
 
 function formatShortDate(isoDate) {
   if (!isoDate) return '';
@@ -10,15 +41,57 @@ function formatShortDate(isoDate) {
   return d.toLocaleDateString('en-NP', { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
-export function ExplorerPage({ articles }) {
+export function ExplorerPage({ articles = [] }) {
+  const { openSocialPost } = useModal();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState(null);
-  const [tab, setTab] = useState('search');
+  const [tab, setTab] = useState(() => {
+    const t = readExplorerHashParams().get('tab');
+    return ['search', 'decisions', 'cases', 'policies', 'history'].includes(t) ? t : 'search';
+  });
   const [expanded, setExpanded] = useState(false);
-  
-  // Scoped states for new tabs
-  const [expandedCase, setExpandedCase] = useState(null);
+
+  // Scoped states for cases & policies
+  const [expandedCase, setExpandedCase] = useState(() => readExplorerHashParams().get('case') || null);
+  const [timelineOrder, setTimelineOrder] = useState('newest'); // newest | chronological
+  const [customCases, setCustomCases] = useState(readCustomCases);
   const [policyType, setPolicyType] = useState('domestic');
+
+  useEffect(() => {
+    writeCustomCases(customCases);
+  }, [customCases]);
+
+  const allCases = useMemo(() => [...EXPLORER_CASES, ...customCases], [customCases]);
+  const clusters = useMemo(() => clusterArticles(articles, { threshold: 0.32, maxItems: 300 }), [articles]);
+  const enrichedCases = useMemo(
+    () => allCases.map((c) => enrichCase(c, articles)),
+    [allCases, articles]
+  );
+  const emergingCases = useMemo(
+    () => discoverEmergingCases(articles, clusters, allCases),
+    [articles, clusters, allCases]
+  );
+
+  const trackEmergingCase = (em) => {
+    const next = {
+      id: em.id.replace(/^em-/, 'custom-'),
+      title: em.title,
+      summary: em.summary,
+      keywords: em.keywords,
+      nepaliKeywords: [],
+      entities: [],
+      minScore: 2,
+      isCustom: true,
+      timeline: em.timeline || [],
+    };
+    setCustomCases((prev) => (prev.some((x) => x.title === next.title) ? prev : [next, ...prev]));
+    setExpandedCase(next.id);
+  };
+
+  const removeCustomCase = (id) => {
+    setCustomCases((prev) => prev.filter((x) => x.id !== id));
+    if (expandedCase === id) setExpandedCase(null);
+  };
 
   const govDecisions = useMemo(() => {
     const rows = articles.filter(isLikelyGovDecisionArticle).map((a) => {
@@ -230,139 +303,201 @@ export function ExplorerPage({ articles }) {
       )}
 
       {/* ──────────────────────────────────────────────────────────
-          TAB: INVESTIGATED CASES (MARSHALL PROJECT STYLE)
+          TAB: INVESTIGATED CASES (AUTO-UPDATING LIVE INTELLIGENCE)
           ────────────────────────────────────────────────────────── */}
       {tab === 'cases' && (
-        <div className="cases-grid" style={{ display: 'flex', flexDirection: 'column', gap: 32 }}>
-          {EXPLORER_CASES.map(c => {
+        <div className="cases-grid">
+          <div className="card case-intro-bar">
+            <div>
+              <strong>⚖️ Auto-Updating Case Dossiers</strong>
+              <span style={{ fontSize: '0.78rem', color: 'var(--text-3)', marginLeft: 8 }}>
+                Live English &amp; Nepali articles automatically merge into each case timeline with extracted agencies, amounts &amp; sources.
+              </span>
+            </div>
+            <div className="case-order-toggle" role="group" aria-label="Timeline sort order">
+              <button
+                type="button"
+                className={`chip ${timelineOrder === 'newest' ? 'on' : ''}`}
+                onClick={() => setTimelineOrder('newest')}
+              >
+                Newest first
+              </button>
+              <button
+                type="button"
+                className={`chip ${timelineOrder === 'chronological' ? 'on' : ''}`}
+                onClick={() => setTimelineOrder('chronological')}
+              >
+                Chronological
+              </button>
+            </div>
+          </div>
+
+          {enrichedCases.map((c) => {
             const isOpen = expandedCase === c.id;
-            
-            // Live news mapping
-            const caseNews = articles.filter(a => {
-              const lowerT = a.title.toLowerCase();
-              const lowerD = (a.description || '').toLowerCase();
-              return c.keywords.some(kw => lowerT.includes(kw) || lowerD.includes(kw));
-            }).slice(0, 8);
+            const st = c.facts.activityStatus;
+            const nodes = timelineOrder === 'newest' ? c.timelineData.newestFirst : c.timelineData.chronological;
 
             return (
-              <div key={c.id} style={{ 
-                background: '#0a0a0a', 
-                color: 'white', 
-                borderRadius: 'var(--r)', 
-                overflow: 'hidden',
-                boxShadow: '0 20px 40px rgba(0,0,0,0.4)',
-                border: '1px solid #222'
-              }}>
-                <div 
-                  onClick={() => setExpandedCase(isOpen ? null : c.id)}
-                  style={{ 
-                    padding: '40px 30px', 
-                    cursor: 'pointer',
-                    background: 'linear-gradient(180deg, #111 0%, #000 100%)',
-                    borderBottom: isOpen ? '1px solid #333' : 'none'
-                  }}
-                >
-                  <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-                    {c.keywords.slice(0, 3).map(kw => (
-                      <span key={kw} style={{ 
-                        fontSize:'0.65rem', textTransform: 'uppercase', letterSpacing: '1px',
-                        background:'#222', color:'#ccc', padding:'4px 10px', borderRadius:2 
-                      }}>
-                        {kw}
+              <div key={c.id} className="case-card">
+                <div className="case-header">
+                  <button
+                    type="button"
+                    className="case-toggle-area"
+                    onClick={() => setExpandedCase(isOpen ? null : c.id)}
+                    aria-expanded={isOpen}
+                  >
+                    <div className="case-chip-row">
+                      <span className="case-status-pill" style={{ background: `${st.color}20`, color: st.color, border: `1px solid ${st.color}55` }}>
+                        ● {st.label}
                       </span>
-                    ))}
-                  </div>
-                  
-                  <h2 style={{ 
-                    margin: '0 0 16px 0', 
-                    fontSize: '2.4rem', 
-                    fontWeight: 900, 
-                    lineHeight: 1.1,
-                    fontFamily: '"Georgia", serif',
-                    color: '#fff'
-                  }}>
-                    {c.title}
-                  </h2>
-                  
-                  <p style={{ 
-                    margin: 0, 
-                    fontSize: '1.1rem', 
-                    color: '#aaa', 
-                    lineHeight: 1.6,
-                    fontFamily: '"Georgia", serif',
-                    maxWidth: '800px'
-                  }}>
-                    {c.summary}
-                  </p>
-                  
-                  <div style={{ marginTop: 24, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontSize: '0.8rem', color: '#666', textTransform: 'uppercase', letterSpacing: '1px' }}>
-                      {isOpen ? 'Close Investigation ✖' : 'Read The Investigation ➔'}
-                    </span>
-                    {caseNews.length > 0 && !isOpen && (
-                      <span style={{ fontSize:'0.75rem', background:'#dc2626', color:'white', padding:'4px 12px', borderRadius:2, fontWeight: 'bold' }}>
-                        {caseNews.length} LIVE UPDATES
-                      </span>
-                    )}
+                      {c.matchedArticles.length > 0 && (
+                        <span className="case-live-badge">
+                          {c.matchedArticles.length} LIVE REPORT{c.matchedArticles.length === 1 ? '' : 'S'} · {c.sourceCount} SOURCE{c.sourceCount === 1 ? '' : 'S'}
+                        </span>
+                      )}
+                      {c.isCustom && <span className="case-custom-pill">Tracked by you</span>}
+                    </div>
+
+                    <h2 className="case-title">{c.title}</h2>
+                    <p className="case-summary">{c.summary}</p>
+                    <p className="case-auto-line">↻ {c.autoSummaryLine}</p>
+                  </button>
+
+                  <div className="case-header-foot">
+                    <button
+                      type="button"
+                      className="case-expand-cta"
+                      onClick={() => setExpandedCase(isOpen ? null : c.id)}
+                    >
+                      {isOpen ? 'Close Investigation ✖' : 'Open Full Dossier ➔'}
+                    </button>
+                    <div className="case-header-actions">
+                      <button
+                        type="button"
+                        className="chip"
+                        onClick={() => openSocialPost({
+                          kind: 'case',
+                          id: c.id,
+                          title: `${c.title} — ${st.label}`,
+                          summary: c.autoSummaryLine,
+                          bullets: nodes.slice(0, 3).map((n) => `${n.date}: ${n.text}`),
+                          category: 'law',
+                          source: c.matchedArticles[0]?.source || 'Archive + Live Feed',
+                          url: buildDeepLink({ kind: 'case', id: c.id }),
+                        })}
+                      >
+                        📣 Share Update
+                      </button>
+                      {c.isCustom && (
+                        <button type="button" className="chip" onClick={() => removeCustomCase(c.id)}>
+                          Remove
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
 
                 {isOpen && (
-                  <div style={{ background: '#fff', color: '#111', padding: '40px 30px' }}>
-                    
-                    <h3 style={{ margin: '0 0 30px 0', fontSize: '1.4rem', textTransform:'uppercase', borderBottom: '2px solid #111', paddingBottom: 10 }}>
-                      The Story So Far
+                  <div className="case-body">
+                    {/* Auto-Extracted Case Snapshot */}
+                    {(c.facts.agencies.length > 0 || c.facts.amounts.length > 0 || c.facts.locations.length > 0) && (
+                      <div className="case-facts-grid">
+                        {c.facts.agencies.length > 0 && (
+                          <div className="case-fact-box">
+                            <div className="case-fact-lbl">Agencies &amp; Courts Detected</div>
+                            <div className="case-fact-chips">
+                              {c.facts.agencies.map((ag) => (
+                                <span key={ag} className="case-fact-chip">{ag}</span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        {c.facts.amounts.length > 0 && (
+                          <div className="case-fact-box">
+                            <div className="case-fact-lbl">Amounts &amp; Quantities</div>
+                            <div className="case-fact-chips">
+                              {c.facts.amounts.map((am) => (
+                                <span key={am} className="case-fact-chip amount">{am}</span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        {c.facts.locations.length > 0 && (
+                          <div className="case-fact-box">
+                            <div className="case-fact-lbl">Locations Mentioned</div>
+                            <div className="case-fact-chips">
+                              {c.facts.locations.map((loc) => (
+                                <span key={loc} className="case-fact-chip">📍 {loc}</span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <h3 className="case-section-head">
+                      Unified Case Timeline ({c.timelineData.liveEventCount} live · {c.timelineData.archiveEventCount} archive)
                     </h3>
-                    
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 32, paddingLeft: 16, borderLeft: '4px solid #eaeaea' }}>
-                      {c.timeline.map((event, idx) => (
-                        <div key={idx} style={{ position: 'relative' }}>
-                          <div style={{ position: 'absolute', left: -26, top: 4, width: 12, height: 12, background: '#111', borderRadius: '50%' }}></div>
-                          <div style={{ fontWeight: 800, color: '#dc2626', fontSize: '0.9rem', marginBottom: 4 }}>
-                            {event.date}
+
+                    <div className="case-timeline">
+                      {nodes.map((node) => (
+                        <div key={node.id} className={`case-node ${node.origin}`}>
+                          <span className="case-node-dot" aria-hidden="true" />
+                          <div className="case-node-head">
+                            <span className="case-node-date">{node.date}</span>
+                            <span className={`case-origin-pill ${node.origin}`}>
+                              {node.origin === 'live'
+                                ? `LIVE${node.sources.length > 1 ? ` · ${node.sources.length} sources` : ''}`
+                                : 'ARCHIVE'}
+                            </span>
                           </div>
-                          <div style={{ fontSize: '1.05rem', color: '#333', lineHeight: 1.6 }}>
-                            {event.text}
-                          </div>
+                          <div className="case-node-text">{node.text}</div>
+                          {node.summary && <div className="case-node-summary">{node.summary}</div>}
+                          {node.links.length > 0 && (
+                            <div className="case-node-links">
+                              {node.links.map((lk, idx) => (
+                                <a key={lk.id || idx} href={lk.url || '#'} target="_blank" rel="noopener noreferrer">
+                                  {lk.source} {lk.timeAgo ? `(${lk.timeAgo})` : ''} ↗
+                                </a>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>
-
-                    {caseNews.length > 0 && (
-                      <div style={{ marginTop: 60 }}>
-                        <h3 style={{ margin: '0 0 20px 0', fontSize: '1.4rem', textTransform:'uppercase', borderBottom: '2px solid #111', paddingBottom: 10 }}>
-                          Live Court & Commission Bulletins
-                        </h3>
-                        <p style={{ fontSize: '0.9rem', color: '#666', marginBottom: 20 }}>
-                          Automated ingestion of raw documents and news feeds referencing this investigation.
-                        </p>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                          {caseNews.map(a => (
-                            <a key={a.id} href={a.link || '#'} target="_blank" rel="noopener noreferrer" 
-                               style={{ 
-                                 display: 'block', padding: '16px 20px', 
-                                 background: '#f9f9f9', borderLeft: '4px solid #111', 
-                                 textDecoration: 'none', color: '#111', transition: 'all 0.2s' 
-                               }}>
-                              <strong style={{ display: 'block', fontSize: '1.1rem', marginBottom: 8, fontFamily: '"Georgia", serif' }}>
-                                {a.title}
-                              </strong>
-                              <span style={{ color: '#dc2626', fontSize: '0.8rem', fontWeight: 700, textTransform: 'uppercase' }}>
-                                {a.source}
-                              </span>
-                              <span style={{ color: '#888', fontSize: '0.8rem', marginLeft: 8 }}>
-                                • {a.timeAgo}
-                              </span>
-                            </a>
-                          ))}
-                        </div>
-                      </div>
-                    )}
                   </div>
                 )}
               </div>
             );
           })}
+
+          {/* Emerging High-Coverage Cases Discovery */}
+          {emergingCases.length > 0 && (
+            <div className="card case-emerging-section">
+              <div className="card-head">
+                <span className="card-title">🛰️ Emerging Cases Detected in Live News</span>
+                <span className="card-sub">Multi-source investigative stories not yet tracked</span>
+              </div>
+              <div className="case-emerging-grid">
+                {emergingCases.map((em) => (
+                  <div key={em.id} className="case-emerging-card">
+                    <div className="case-emerging-meta">
+                      {em.sourceCount} sources · {em.articleCount} articles
+                    </div>
+                    <div className="case-emerging-title">{em.title}</div>
+                    <div className="case-emerging-kws">
+                      {em.keywords.map((kw) => (
+                        <span key={kw} className="case-fact-chip">{kw}</span>
+                      ))}
+                    </div>
+                    <button type="button" className="btn btn-primary" onClick={() => trackEmergingCase(em)}>
+                      + Track Case
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
