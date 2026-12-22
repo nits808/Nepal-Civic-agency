@@ -80,7 +80,7 @@ export const RSS_FEEDS = [
     website:'https://www.onlinekhabar.com', province:'Bagmati' },
 
   { id:'setopati',     name:'Setopati',                tier:2, type:'media', verified: true,
-    url:'https://en.setopati.com/feed',
+    url:'https://www.setopati.com/feed',
     fb:'https://www.facebook.com/setopati',
     website:'https://www.setopati.com', province:'Bagmati' },
 
@@ -90,17 +90,17 @@ export const RSS_FEEDS = [
     website:'https://www.ratopati.com', province:'Bagmati' },
 
   { id:'ekantipur',    name:'Kantipur Daily (eKantipur)', tier:2, type:'media', verified: true,
-    url:'https://ekantipur.com/feed',
+    url:'https://news.google.com/rss/search?q=site:ekantipur.com+when:7d&hl=ne&gl=NP&ceid=NP:ne',
     fb:'https://www.facebook.com/kantipur',
     website:'https://ekantipur.com', province:'Bagmati' },
 
   { id:'nagariknews',  name:'Nagarik News',            tier:2, type:'media', verified: true,
-    url:'https://nagariknews.nagariknetwork.com/feed',
+    url:'https://news.google.com/rss/search?q=site:nagariknews.nagariknetwork.com+when:7d&hl=ne&gl=NP&ceid=NP:ne',
     fb:'https://www.facebook.com/nagariknews',
     website:'https://nagariknews.nagariknetwork.com', province:'Bagmati' },
 
   { id:'lokaantar',    name:'Lokaantar',               tier:2, type:'media', verified: true,
-    url:'https://lokaantar.com/feed',
+    url:'https://lokaantar.com/rss',
     website:'https://lokaantar.com', province:'National' },
 
   { id:'ujyaalo',      name:'Ujyaalo Online',          tier:2, type:'media', verified: true,
@@ -122,10 +122,6 @@ export const RSS_FEEDS = [
   { id:'deshsanchar',  name:'DeshSanchar',             tier:2, type:'media', verified: true,
     url:'https://deshsanchar.com/feed',
     website:'https://deshsanchar.com', province:'Bagmati' },
-
-  { id:'bizage',       name:'Business Age Nepal',      tier:2, type:'media', verified: true,
-    url:'https://www.businessage.com.np/feed',
-    website:'https://www.businessage.com.np', province:'Bagmati' },
 
   { id:'bizmandu',     name:'Bizmandu',                tier:2, type:'media', verified: true,
     url:'https://bizmandu.com/feed',

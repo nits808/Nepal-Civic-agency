@@ -130,6 +130,11 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const raw = window.location.hash.replace(/^#\/?/, '').trim();
+    if (raw === 'sources' || raw.startsWith('sources?')) {
+      window.history.replaceState(null, '', '#/editor?tab=sources');
+      return;
+    }
     const { page: currentHashPage } = parseHashRoute();
     if (currentHashPage !== page) {
       window.history.replaceState(null, '', `#/${page}`);
@@ -181,10 +186,11 @@ export default function App() {
   const openMobileMenu  = useCallback(() => setMobileMenuOpen(true), []);
   const closeMobileMenu = useCallback(() => setMobileMenuOpen(false), []);
 
-  // Navigate and always close the mobile drawer
+  // Navigate, close mobile drawer, and reset scroll so fixed ticker never occludes topbar
   const navigate = useCallback((id) => {
     setPage(id);
     setMobileMenuOpen(false);
+    window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
 
   const connStatus = loading ? 'loading' : connectedFeeds > 0 ? 'ok' : 'error';

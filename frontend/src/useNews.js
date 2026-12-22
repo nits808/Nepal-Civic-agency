@@ -13,8 +13,6 @@ const CACHE_KEY    = 'ncig_v5_cache';
 const CACHE_TTL    = 9 * 60_000;       // 9 min cache
 const REFRESH_MS   = 5 * 60_000;       // 5-min silent SWR background refresh
 const TIMEOUT_MS   = 15000;
-const IMAGE_FETCH_LIMIT = 60;
-const IMAGE_CONCURRENCY = 6;
 
 function articlesSignature(list = []) {
   if (!Array.isArray(list) || list.length === 0) return '0';
@@ -140,50 +138,6 @@ function dedup(articles) {
   });
 }
 
-function isValidImageUrl(url) {
-  if (!url || typeof url !== 'string') return false;
-  if (url.startsWith('data:')) return false;
-  if (!url.startsWith('http')) return false;
-  if (/pixel|spacer|tracking|blank/i.test(url)) return false;
-  return /\.(jpg|jpeg|png|webp|gif)(\?|$)/i.test(url) || url.includes('image');
-}
-
-function extractMetaImage(html) {
-  if (!html) return null;
-  try {
-    const doc = new DOMParser().parseFromString(html, 'text/html');
-    const candidates = [
-      doc.querySelector('meta[property="og:image"]')?.getAttribute('content'),
-      doc.querySelector('meta[name="twitter:image"]')?.getAttribute('content'),
-      doc.querySelector('meta[property="twitter:image"]')?.getAttribute('content'),
-      doc.querySelector('meta[itemprop="image"]')?.getAttribute('content'),
-      doc.querySelector('link[rel="image_src"]')?.getAttribute('href'),
-    ];
-    return candidates.find(isValidImageUrl) || null;
-  } catch {
-    return null;
-  }
-}
-
-// BUG-03 FIX: Capture + clear timer
-async function fetchOgImage(url) {
-  if (!url) return null;
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
-  try {
-    const r = await fetch(`/api/rss?url=${encodeURIComponent(url)}`, { signal: ctrl.signal });
-    clearTimeout(timer);
-    if (!r.ok) return null;
-    const text = await r.text();
-    if (!text || text.length < 200) return null;
-    const img = extractMetaImage(text);
-    if (img && isValidImageUrl(img)) return img;
-  } catch {
-    clearTimeout(timer);
-  }
-  return null;
-}
-
 // -- Main hook ------------------------------------------------
 export function useNews() {
   const [articles,       setArticles]       = useState([]);
@@ -203,7 +157,6 @@ export function useNews() {
   const wsAttemptsRef = useRef(0);
   const wsEnabledRef = useRef(false);
   const toastTimerRef = useRef(null);
-  const imageCacheRef = useRef(new Map());
   const inFlightRef   = useRef(false);
   const articlesRef   = useRef([]);
   const lastSigRef    = useRef('0');
@@ -222,63 +175,10 @@ export function useNews() {
     return true;
   }, []);
 
-  const enhanceImages = useCallback(async (items = []) => {
-    if (!items.length) return;
-    if (imageCacheRef.current.size > 500) {
-      imageCacheRef.current.clear();
-    }
-    const toFetch = [];
-    const pendingUpdates = new Map();
-    items.forEach(a => {
-      if (!a?.link || a.hasRealImage) return;
-      if (imageCacheRef.current.has(a.link)) {
-        const cached = imageCacheRef.current.get(a.link);
-        if (cached) pendingUpdates.set(a.link, cached);
-        return;
-      }
-      if (toFetch.length < IMAGE_FETCH_LIMIT) toFetch.push(a);
-    });
-
-    const flushImageUpdates = (map) => {
-      if (!map.size || !mountedRef.current) return;
-      const batch = new Map(map);
-      map.clear();
-      setArticles(prev => {
-        let changed = false;
-        const next = prev.map(p => {
-          if (!batch.has(p.link)) return p;
-          const url = batch.get(p.link);
-          if (p.hasRealImage && p.imageUrl === url) return p;
-          changed = true;
-          return { ...p, imageUrl: url, hasRealImage: true };
-        });
-        if (changed) {
-          lastSigRef.current = articlesSignature(next);
-          articlesRef.current = next;
-          return next;
-        }
-        return prev;
-      });
-    };
-
-    if (pendingUpdates.size > 0) flushImageUpdates(pendingUpdates);
-    if (!toFetch.length) return;
-
-    let idx = 0;
-    const worker = async () => {
-      while (idx < toFetch.length && mountedRef.current) {
-        const article = toFetch[idx++];
-        const img = await fetchOgImage(article.link);
-        imageCacheRef.current.set(article.link, img || null);
-        if (img && mountedRef.current) {
-          pendingUpdates.set(article.link, img);
-          // Batch updates every 6 images instead of re-rendering per image
-          if (pendingUpdates.size >= 6) flushImageUpdates(pendingUpdates);
-        }
-      }
-    };
-    await Promise.all(Array.from({ length: IMAGE_CONCURRENCY }, worker));
-    flushImageUpdates(pendingUpdates);
+  const enhanceImages = useCallback(async () => {
+    // Images are already extracted directly from RSS media tags / enclosures / <img>.
+    // Avoid scraping arbitrary article HTML pages through /api/rss (which safely blocks HTML with 415).
+    return;
   }, []);
 
   // -- WebSocket connection (gated on wsEnabled or explicit VITE_WS_BASE_URL) --

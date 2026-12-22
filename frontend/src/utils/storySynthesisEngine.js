@@ -41,6 +41,10 @@ function decodeEntities(str) {
   });
 }
 
+const NEPAL_RE = /(nepal|nepali|nepalese|kathmandu|pokhara|biratnagar|birgunj|lumbini|koshi|bagmati|gandaki|karnali|madhesh|sudurpashchim|sagarmatha|everest|himalaya|fncci|nrb|ciaa|नेपाल|काठमाडौ|पोखरा|विराटनगर|वीरगन्ज)/iu;
+const INTL_WIRE_RE = /(al jazeera|cnn|reuters|associated press|afp|guardian|nytimes|bbc world)/i;
+const FOREIGN_NOISE_RE = /\b(india coal|jharkhand|ecuador|catherine pollard|un chief|shah rukh|bollywood|hollywood|houthi|saudi-led|mers cases|china tells who|us flights|pre-christmas|singapore jails|trump|ukraine|gaza)\b/i;
+
 const ACRONYM_AGENCIES = new Set(['WHO', 'UN', 'ED', 'NEA', 'NRB', 'CIB', 'DRI', 'APF', 'CIAA', 'FNCCI']);
 
 function cleanText(text) {
@@ -289,12 +293,19 @@ export function buildOriginalStoryArticle(targetId, allArticles = [], { fallback
     ? `नेपाल सिभिक इन्टेलिजेन्स डेस्कले यो रिपोर्ट तयार पार्दा ${sources.length} स्रोत (${sources.slice(0, 4).join(', ')}) का ताजा सामग्रीहरू क्रस-चेक गरेको छ। नयाँ विवरण आएसँगै यो लेख स्वतः अद्यावधिक हुन्छ।`
     : `This original synthesis was compiled by the Nepal Civic Intelligence Desk by cross-checking ${sources.length} verified report${sources.length === 1 ? '' : 's'} (${sources.slice(0, 4).join(', ')}). As additional verified reporting arrives, this page updates automatically.`;
 
-  // Related Stories (same language + same category or province, excluding matched cluster)
+  // Related Stories (same language + Nepal-relevant + same category or province, excluding matched cluster)
   const relatedStories = list
     .filter((a) => {
       const k = String(a.id || a.link || a.title);
       if (usedIds.has(k)) return false;
-      return isDevanagari(a.title) === isNe;
+      if (isDevanagari(a.title) !== isNe) return false;
+      const hay = `${a.title} ${a.description || ''}`;
+      if (!NEPAL_RE.test(hay)) {
+        if (a.category === 'international' || a.province === 'International') return false;
+        if (a.feedType === 'intl' || INTL_WIRE_RE.test(a.source || '')) return false;
+        if (FOREIGN_NOISE_RE.test(hay)) return false;
+      }
+      return true;
     })
     .sort((a, b) => {
       const scoreA = (a.category === anchor.category ? 3 : 0) + (a.province === anchor.province ? 1 : 0);

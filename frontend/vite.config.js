@@ -90,16 +90,23 @@ const rssProxyPlugin = () => ({
         );
 
         const contentType = fetchRes.headers.get('content-type') || 'application/xml';
-        if (!/(xml|rss|atom|json|text\/plain)/i.test(contentType)) {
-          await fetchRes.body?.cancel().catch(() => {});
-          res.statusCode = 415;
-          return res.end('Unsupported upstream content type');
-        }
+        const allowedHeader = /(xml|rss|atom|json|text\/plain)/i.test(contentType);
 
         const arrayBuffer = await fetchRes.arrayBuffer();
         const buffer = Buffer.from(arrayBuffer);
 
-        res.setHeader('Content-Type', contentType);
+        let outContentType = contentType;
+        if (!allowedHeader) {
+          const head = buffer.subarray(0, 512).toString('utf8');
+          if (/^(\uFEFF)?\s*(<\?xml|<rss|<feed|<rdf:RDF)\b/i.test(head)) {
+            outContentType = 'application/xml; charset=utf-8';
+          } else {
+            res.statusCode = 415;
+            return res.end('Unsupported upstream content type');
+          }
+        }
+
+        res.setHeader('Content-Type', outContentType);
         res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Access-Control-Allow-Origin', '*');
         res.statusCode = fetchRes.status;

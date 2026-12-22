@@ -30,10 +30,7 @@ export default async function handler(req, res) {
     );
 
     const contentType = fetchRes.headers.get('content-type') || 'application/xml';
-    if (!ALLOWED_RSS_CT.test(contentType)) {
-      await fetchRes.body?.cancel().catch(() => {});
-      return res.status(415).send('Unsupported upstream content type');
-    }
+    const allowedHeader = ALLOWED_RSS_CT.test(contentType);
 
     const arrayBuffer = await fetchRes.arrayBuffer();
     if (arrayBuffer.byteLength > MAX_BODY_BYTES) {
@@ -41,7 +38,18 @@ export default async function handler(req, res) {
     }
     const buffer = Buffer.from(arrayBuffer);
 
-    res.setHeader('Content-Type', contentType);
+    let outContentType = contentType;
+    if (!allowedHeader) {
+      // Some Nepali outlets (e.g., Kathmandu Post) serve valid RSS XML with Content-Type: text/html
+      const head = buffer.subarray(0, 512).toString('utf8');
+      if (/^(\uFEFF)?\s*(<\?xml|<rss|<feed|<rdf:RDF)\b/i.test(head)) {
+        outContentType = 'application/xml; charset=utf-8';
+      } else {
+        return res.status(415).send('Unsupported upstream content type');
+      }
+    }
+
+    res.setHeader('Content-Type', outContentType);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600');
     return res.status(fetchRes.status).send(buffer);
