@@ -5,6 +5,7 @@ import { useEditorAuth } from './context/EditorAuthContext.jsx';
 import { useLanguage } from './context/LanguageContext.jsx';
 import { localizeArticle as locArticleHelper } from './i18n/translator.js';
 import { canLookupOgImage, getCachedOgImage, fetchOriginalArticleImage } from './utils/ogImageClient.js';
+import { fetchAiStorySummary } from './utils/aiSummaryClient.js';
 
 const SNAPSHOT_KEY = 'ncig_story_snapshots_v1';
 
@@ -68,6 +69,7 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
   const { effectiveLang, isNe, formatNumber, translationCache, enqueueTranslations, t } = useLanguage();
   const [storyId, setStoryId] = useState(readHashId);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [aiSummary, setAiSummary] = useState(null);
 
   useEffect(() => {
     const onHash = () => {
@@ -107,6 +109,36 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
   useEffect(() => {
     if (story) saveSnapshot(story, rawAnchor);
   }, [story, rawAnchor]);
+
+  useEffect(() => {
+    if (!story?.id) {
+      setAiSummary(null);
+      return;
+    }
+    const sourceArticles = (story.sourceReports && story.sourceReports.length > 0)
+      ? story.sourceReports.map((r) => ({
+          title: r.headline,
+          description: r.excerpt,
+          source: r.source,
+          date: rawAnchor?.date || '',
+        }))
+      : rawAnchor
+        ? [{ title: rawAnchor.title, description: rawAnchor.description, source: rawAnchor.source, date: rawAnchor.date }]
+        : [];
+    if (sourceArticles.length === 0) return;
+
+    let active = true;
+    setAiSummary(null);
+    fetchAiStorySummary({
+      cacheId: story.id,
+      title: story.headline,
+      articles: sourceArticles,
+      lang: effectiveLang,
+    }).then((res) => {
+      if (active && res) setAiSummary(res);
+    });
+    return () => { active = false; };
+  }, [story?.id, effectiveLang]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fallbackImg = FALLBACK_IMAGES[story?.category] || '/images/default-fallback.svg';
   const [heroSrc, setHeroSrc] = useState(fallbackImg);
@@ -234,7 +266,7 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
             </div>
 
             <h1 className="st-headline">{story.headline}</h1>
-            <p className="st-deck">{story.deck}</p>
+            <p className="st-deck">{aiSummary?.summary || story.deck}</p>
 
             <div className="st-byline-bar">
               <div className="st-byline-left">
@@ -299,14 +331,38 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
             </figcaption>
           </figure>
 
-          {story.keyTakeaways.length > 0 && (
+          {((aiSummary?.keyPoints?.length > 0) || story.keyTakeaways.length > 0) && (
             <aside className="st-takeaways">
-              <h2>{isNe ? 'मुख्य बुँदाहरू' : 'Key Takeaways'}</h2>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                <h2 style={{ margin: 0 }}>{isNe ? 'मुख्य बुँदाहरू' : 'Key Takeaways'}</h2>
+                {aiSummary?.keyPoints?.length > 0 && (
+                  <span
+                    style={{
+                      fontSize: '0.68rem',
+                      fontWeight: 700,
+                      letterSpacing: '0.03em',
+                      padding: '2px 8px',
+                      borderRadius: 999,
+                      background: 'rgba(26, 106, 255, 0.1)',
+                      color: '#1a6aff',
+                      border: '1px solid rgba(26, 106, 255, 0.22)',
+                    }}
+                  >
+                    {isNe ? 'एआई संक्षेप' : 'AI Summary'}
+                  </span>
+                )}
+              </div>
               <ul>
-                {story.keyTakeaways.map((point, i) => (
+                {(aiSummary?.keyPoints?.length > 0 ? aiSummary.keyPoints : story.keyTakeaways).map((point, i) => (
                   <li key={i}>{point}</li>
                 ))}
               </ul>
+              {aiSummary?.whyItMatters && (
+                <p style={{ margin: '10px 0 0', fontSize: '0.86rem', color: 'var(--text-2)', borderTop: '1px solid var(--border)', paddingTop: 8 }}>
+                  <strong>{isNe ? 'किन महत्त्वपूर्ण छ: ' : 'Why it matters: '}</strong>
+                  {aiSummary.whyItMatters}
+                </p>
+              )}
             </aside>
           )}
 

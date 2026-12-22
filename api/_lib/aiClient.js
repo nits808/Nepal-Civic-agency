@@ -299,7 +299,7 @@ export async function generateText({
       break;
     }
 
-    const attemptTimeoutMs = Math.min(3500, remaining);
+    const attemptTimeoutMs = Math.min(5500, remaining);
     attempts += 1;
 
     try {

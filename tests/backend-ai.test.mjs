@@ -193,7 +193,7 @@ describe('Backend AI, RAG, Translation, Security & Fallback Suite', () => {
     }
   });
 
-  it('GET /api/ai returns 200 with capabilities ["chat", "translate"] and aiConfigured status', async () => {
+  it('GET /api/ai returns 200 with capabilities ["chat", "translate", "summarize"] and aiConfigured status', async () => {
     const db = await createSeededMemoryDb();
     try {
       const handler = createAiHandler({ getDb: async () => db });
@@ -205,7 +205,7 @@ describe('Backend AI, RAG, Translation, Security & Fallback Suite', () => {
       assert.equal(res.body.ok, true);
       assert.equal(typeof res.body.aiConfigured, 'boolean');
       assert.equal(res.body.aiConfigured, false);
-      assert.deepEqual(res.body.capabilities, ['chat', 'translate']);
+      assert.deepEqual(res.body.capabilities, ['chat', 'translate', 'summarize']);
     } finally {
       db.close();
     }

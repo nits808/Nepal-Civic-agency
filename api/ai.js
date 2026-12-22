@@ -4,6 +4,7 @@
 //   GET  /api/ai — AI provider readiness & capabilities
 //   POST /api/ai { action: 'translate', targetLang: 'ne'|'en', articles: [...] }
 //   POST /api/ai { action: 'chat', message, history, lang, filters, clientArticles }
+//   POST /api/ai { action: 'summarize', lang: 'en'|'ne', title, articles: [...] }
 // ═══════════════════════════════════════════════════════════════
 
 import { getTursoClient } from './_lib/turso.js';
@@ -228,6 +229,67 @@ function validateChatPayload(body) {
   return { ok: true, message, lang, history, filters, clientArticles };
 }
 
+function validateSummarizePayload(body) {
+  const lang = body.lang === 'ne' ? 'ne' : 'en';
+  if (body.lang !== undefined && body.lang !== 'en' && body.lang !== 'ne') {
+    return { ok: false, error: 'lang must be "en" or "ne"' };
+  }
+  const title = typeof body.title === 'string' ? body.title.trim().slice(0, 320) : '';
+  if (!Array.isArray(body.articles) || body.articles.length === 0) {
+    return { ok: false, error: 'articles must be a non-empty array' };
+  }
+  const articles = body.articles
+    .slice(0, 10)
+    .filter(a => a && typeof a === 'object')
+    .map(a => ({
+      title: String(a.title || '').trim().slice(0, 300),
+      description: String(a.description || '').trim().slice(0, 900),
+      source: String(a.source || 'News Outlet').trim().slice(0, 100),
+      date: String(a.date || '').trim().slice(0, 40),
+    }))
+    .filter(a => a.title || a.description);
+
+  if (articles.length === 0) {
+    return { ok: false, error: 'articles must include at least one title or description' };
+  }
+
+  return { ok: true, lang, title, articles };
+}
+
+function buildSummarizePrompt({ lang, title, articles }) {
+  const evidence = articles
+    .map((a, i) => {
+      const parts = [`[${i + 1}] (${a.source}${a.date ? `, ${a.date.slice(0, 10)}` : ''}) ${a.title}`];
+      if (a.description) parts.push(`Excerpt: ${a.description}`);
+      return parts.join('\n');
+    })
+    .join('\n\n');
+
+  const systemPrompt = lang === 'ne'
+    ? [
+        'तपाईं नेपाल सिभिक एजेन्सीका वरिष्ठ सम्पादक हुनुहुन्छ।',
+        'दिइएका स्रोत समाचारहरू मात्र प्रयोग गरी शुद्ध, सरल र पत्रकारिता शैलीको नेपाली (देवनागरी) मा सटीक सारांश तयार गर्नुहोस्।',
+        'अंग्रेजी शब्द वा अनुमान नराख्नुहोस्।',
+        'तलको JSON संरचनामा मात्र जवाफ दिनुहोस्:',
+        '{"summary":"२ वाक्यको स्पष्ट मुख्य सारांश","keyPoints":["मुख्य तथ्य १","मुख्य तथ्य २","मुख्य तथ्य ३"],"whyItMatters":"सार्वजनिक वा नीतिगत प्रभाव १ वाक्यमा"}',
+      ].join('\n')
+    : [
+        'You are a senior editor at Nepal Civic Agency.',
+        'Synthesize ONLY the facts present in the source reports below. Never invent numbers, names, dates, or claims.',
+        'Do NOT write generic filler like "Verified across X outlets" or "Institutions mentioned". Every bullet must state a concrete fact, decision, figure, or development from the reports.',
+        'Respond strictly in JSON matching this schema:',
+        '{"summary":"2 crisp journalistic sentences","keyPoints":["Concrete fact 1","Concrete fact 2","Concrete fact 3"],"whyItMatters":"1 concise sentence on public or civic impact"}',
+      ].join('\n');
+
+  const userPrompt = [
+    title ? `Story Headline: ${title}` : '',
+    'Source Reports:',
+    evidence,
+  ].filter(Boolean).join('\n\n');
+
+  return { systemPrompt, userPrompt };
+}
+
 export function createAiHandler({
   getDb = defaultGetDb,
   aiClient = defaultAiClient,
@@ -281,7 +343,7 @@ export function createAiHandler({
         aiConfigured: Boolean(status.configured),
         provider: status.provider,
         model: status.model,
-        capabilities: ['chat', 'translate'],
+        capabilities: ['chat', 'translate', 'summarize'],
       });
     }
 
@@ -367,6 +429,69 @@ export function createAiHandler({
           lang: result.lang,
           citations: result.citations,
           meta: result.meta,
+        });
+      }
+
+      if (action === 'summarize') {
+        const validation = validateSummarizePayload(body);
+        if (!validation.ok) {
+          return res.status(400).json({ ok: false, error: validation.error });
+        }
+
+        if (!aiClient.isAiConfigured?.()) {
+          return res.status(200).json({
+            ok: true,
+            lang: validation.lang,
+            provider: 'local-fallback',
+            model: null,
+            fallbackUsed: true,
+            summary: null,
+            keyPoints: [],
+            whyItMatters: null,
+          });
+        }
+
+        const { systemPrompt, userPrompt } = buildSummarizePrompt(validation);
+        const aiRes = await aiClient.generateText({
+          systemPrompt,
+          messages: [{ role: 'user', text: userPrompt }],
+          temperature: 0.15,
+          maxOutputTokens: 500,
+          jsonMode: true,
+          totalBudgetMs: 7000,
+          maxAttempts: 2,
+        });
+
+        const parsedJson = aiRes.ok ? aiClient.extractJson(aiRes.text) : null;
+        const summary = typeof parsedJson?.summary === 'string' ? parsedJson.summary.trim() : '';
+        const keyPoints = Array.isArray(parsedJson?.keyPoints)
+          ? parsedJson.keyPoints.map(p => String(p || '').trim()).filter(Boolean).slice(0, 4)
+          : [];
+        const whyItMatters = typeof parsedJson?.whyItMatters === 'string' ? parsedJson.whyItMatters.trim() : '';
+
+        if (!aiRes.ok || (!summary && keyPoints.length === 0)) {
+          return res.status(200).json({
+            ok: true,
+            lang: validation.lang,
+            provider: 'local-fallback',
+            model: null,
+            fallbackUsed: true,
+            summary: null,
+            keyPoints: [],
+            whyItMatters: null,
+          });
+        }
+
+        res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400');
+        return res.status(200).json({
+          ok: true,
+          lang: validation.lang,
+          provider: aiRes.provider,
+          model: aiRes.model,
+          fallbackUsed: false,
+          summary: summary || null,
+          keyPoints,
+          whyItMatters: whyItMatters || null,
         });
       }
 
