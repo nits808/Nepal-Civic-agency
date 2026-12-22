@@ -273,15 +273,3 @@ export const RSS_FEEDS = [
     url:'https://news.google.com/rss/search?q=World+Bank+Nepal+project+loan&hl=en&gl=NP&ceid=NP:en',
     province:'National' },
 ];
-
-export const NEPAL_FM_STATIONS = [
-  // National & International (Central)
-  { id: 'ujyaalo',     name: 'Ujyaalo 90 Network', freq: '90.0 MHz', url: 'https://stream.zenolive.com/wtuvp08xq1duv',               color: '#1a6aff' },
-  { id: 'kantipur',    name: 'Radio Kantipur',      freq: '96.1 MHz', url: 'http://radio-broadcast.ekantipur.com/stream',             color: '#DC143C' },
-  { id: 'bbc_nepali',  name: 'BBC Nepali',          freq: '103.0 MHz',url: 'https://stream.live.vc.bbcmedia.co.uk/bbc_nepali_radio',  color: '#000000' },
-  { id: 'hits',        name: 'Hits FM',             freq: '91.2 MHz', url: 'https://usa15.fastcast4u.com/proxy/hitsfm912?mp=/1',       color: '#ec4899' },
-  { id: 'cin_khabar',  name: 'CIN Khabar News',     freq: 'Network',  url: 'https://streaming.softnep.net:10996/;stream.nsv&type=mp3', color: '#10b981' },
-  // Regional FMs
-  { id: 'birgunj',     name: 'Radio Birgunj',       freq: '99.0 MHz', url: 'https://stream.zeno.fm/radio-birgunj-99-fm',              color: '#ef4444' },
-  { id: 'kalika',      name: 'Kalika FM',           freq: '95.2 MHz', url: 'http://kalika-stream.softnep.com:7740/stream',            color: '#f59e0b' },
-];

@@ -9,7 +9,8 @@
 // ── 4-Tier Nepal Media Ecosystem ─────────────────────────────
 // tier 1: National TV | tier 2: Digital Portals
 // tier 3: Regional stations | tier 4: Govt + Intl
-import { RSS_FEEDS, NEPAL_FM_STATIONS } from './config/feeds.js';
+import { RSS_FEEDS } from './config/feeds.js';
+import { NEPAL_FM_STATIONS } from './config/radioStations.js';
 export { RSS_FEEDS, NEPAL_FM_STATIONS };
 
 export function isSourceVerified(sourceName) {
@@ -393,7 +394,6 @@ export function parseRSS(xml, feed) {
 
 
 // Note: isSourceVerified is defined once above (uses RSS_FEEDS lookup).
-// NEPAL_FM_STATIONS is defined below for the FM Radio widget.
 
 export function articleLocation(article) {
   const parts = [article?.district, article?.province].filter(Boolean);

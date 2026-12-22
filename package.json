@@ -14,6 +14,7 @@
     "dev": "concurrently \"npm run dev --workspace=backend\" \"npm run dev --workspace=frontend\"",
     "crawl": "npm --prefix backend run crawl",
     "build": "npm run build --workspace=frontend",
+    "check:radio": "node scripts/check_radio_streams.mjs",
     "preview": "npm -w frontend run preview",
     "docker:up": "docker-compose up -d",
     "docker:down": "docker-compose down"

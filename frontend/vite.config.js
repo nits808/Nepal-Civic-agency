@@ -1,5 +1,42 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { probeAllStations } from '../api/lib/radioProbe.js';
+
+const RADIO_CACHE_MS = 5 * 60 * 1000;
+let radioStatusCache = { ts: 0, payload: null };
+
+const radioStatusPlugin = () => ({
+  name: 'radio-status',
+  configureServer(server) {
+    server.middlewares.use('/api/radio-status', async (_req, res) => {
+      try {
+        if (!radioStatusCache.payload || Date.now() - radioStatusCache.ts > RADIO_CACHE_MS) {
+          const report = await probeAllStations({ timeoutMs: 4500, stopOnFirstOk: true });
+          const stations = {};
+          for (const s of report.stations) {
+            stations[s.id] = {
+              ok: s.ok,
+              activeUrlIndex: s.activeUrlIndex,
+              bitrateKbps: s.bitrateKbps,
+              latencyMs: s.latencyMs,
+            };
+          }
+          radioStatusCache = {
+            ts: Date.now(),
+            payload: { checkedAt: report.checkedAt, stations },
+          };
+        }
+        res.setHeader('Content-Type', 'application/json');
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.statusCode = 200;
+        res.end(JSON.stringify(radioStatusCache.payload));
+      } catch (err) {
+        res.statusCode = 500;
+        res.end(JSON.stringify({ error: err?.message || 'Radio status check failed' }));
+      }
+    });
+  },
+});
 
 const rssProxyPlugin = () => ({
   name: 'rss-proxy',
@@ -60,7 +97,7 @@ const rssProxyPlugin = () => ({
 });
 
 export default defineConfig({
-  plugins: [react(), rssProxyPlugin()],
+  plugins: [react(), rssProxyPlugin(), radioStatusPlugin()],
   server: {
     port: 5173,
     allowedHosts: true,
