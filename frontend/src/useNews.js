@@ -6,6 +6,14 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { RSS_FEEDS, parseRSS } from './data.js';
 import { API_BASE_URL, WS_BASE_URL } from './config.js';
+import {
+  canLookupOgImage,
+  getCachedOgImage,
+  fetchOriginalArticleImage,
+} from './utils/ogImageClient.js';
+
+const OG_HYDRATE_LIMIT = 24;
+const OG_HYDRATE_CONCURRENCY = 4;
 
 const BACKEND_URL  = API_BASE_URL;
 const WS_URL       = WS_BASE_URL;
@@ -175,10 +183,62 @@ export function useNews() {
     return true;
   }, []);
 
-  const enhanceImages = useCallback(async () => {
-    // Images are already extracted directly from RSS media tags / enclosures / <img>.
-    // Avoid scraping arbitrary article HTML pages through /api/rss (which safely blocks HTML with 415).
-    return;
+  const enhanceImages = useCallback(async (items = []) => {
+    if (!Array.isArray(items) || items.length === 0 || !mountedRef.current) return;
+
+    const cachedUpdates = new Map();
+    const toLookup = [];
+
+    for (const a of items) {
+      if (!a?.link || a.hasRealImage) continue;
+      const cached = getCachedOgImage(a.link);
+      if (cached) {
+        cachedUpdates.set(a.link, cached);
+        continue;
+      }
+      if (cached === undefined && canLookupOgImage(a.link) && toLookup.length < OG_HYDRATE_LIMIT) {
+        toLookup.push(a.link);
+      }
+    }
+
+    const flush = (map) => {
+      if (!map.size || !mountedRef.current) return;
+      const batch = new Map(map);
+      map.clear();
+      setArticles((prev) => {
+        let changed = false;
+        const next = prev.map((p) => {
+          const found = batch.get(p.link);
+          if (!found || (p.hasRealImage && p.imageUrl === found)) return p;
+          changed = true;
+          return { ...p, imageUrl: found, hasRealImage: true };
+        });
+        if (changed) {
+          lastSigRef.current = articlesSignature(next);
+          articlesRef.current = next;
+          return next;
+        }
+        return prev;
+      });
+    };
+
+    if (cachedUpdates.size > 0) flush(cachedUpdates);
+    if (toLookup.length === 0) return;
+
+    const pending = new Map();
+    let idx = 0;
+    const worker = async () => {
+      while (idx < toLookup.length && mountedRef.current) {
+        const url = toLookup[idx++];
+        const img = await fetchOriginalArticleImage(url);
+        if (img && mountedRef.current) {
+          pending.set(url, img);
+          if (pending.size >= 4) flush(pending);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: OG_HYDRATE_CONCURRENCY }, worker));
+    flush(pending);
   }, []);
 
   // -- WebSocket connection (gated on wsEnabled or explicit VITE_WS_BASE_URL) --

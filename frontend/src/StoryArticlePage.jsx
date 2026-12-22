@@ -4,6 +4,7 @@ import { buildOriginalStoryArticle } from './utils/storySynthesisEngine.js';
 import { useEditorAuth } from './context/EditorAuthContext.jsx';
 import { useLanguage } from './context/LanguageContext.jsx';
 import { localizeArticle as locArticleHelper } from './i18n/translator.js';
+import { canLookupOgImage, getCachedOgImage, fetchOriginalArticleImage } from './utils/ogImageClient.js';
 
 const SNAPSHOT_KEY = 'ncig_story_snapshots_v1';
 
@@ -109,11 +110,33 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
 
   const fallbackImg = FALLBACK_IMAGES[story?.category] || '/images/default-fallback.svg';
   const [heroSrc, setHeroSrc] = useState(fallbackImg);
+  const triedHeroOgRef = React.useRef(false);
 
   useEffect(() => {
     const safe = safeExternalUrl(story?.leadImageUrl);
-    setHeroSrc(safe || fallbackImg);
-  }, [story?.leadImageUrl, fallbackImg]);
+    if (safe) {
+      setHeroSrc(safe);
+      triedHeroOgRef.current = false;
+      return;
+    }
+    const anchorUrl = rawAnchor?.link || story?.sourceReports?.[0]?.url;
+    const cached = anchorUrl ? getCachedOgImage(anchorUrl) : undefined;
+    if (cached) {
+      setHeroSrc(cached);
+      triedHeroOgRef.current = true;
+      return;
+    }
+    setHeroSrc(fallbackImg);
+    triedHeroOgRef.current = Boolean(cached === null);
+    if (cached === undefined && canLookupOgImage(anchorUrl)) {
+      let active = true;
+      triedHeroOgRef.current = true;
+      fetchOriginalArticleImage(anchorUrl).then((realUrl) => {
+        if (active && realUrl) setHeroSrc(realUrl);
+      });
+      return () => { active = false; };
+    }
+  }, [story?.leadImageUrl, story?.sourceReports, rawAnchor?.link, fallbackImg]);
 
   const openStory = (id) => {
     if (!id) return;
@@ -256,7 +279,17 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
               src={heroSrc}
               alt={story.headline}
               className="st-hero-img"
+              referrerPolicy="no-referrer"
               onError={() => {
+                const anchorUrl = rawAnchor?.link || story?.sourceReports?.[0]?.url;
+                if (!triedHeroOgRef.current && canLookupOgImage(anchorUrl)) {
+                  triedHeroOgRef.current = true;
+                  fetchOriginalArticleImage(anchorUrl).then((realUrl) => {
+                    if (realUrl && realUrl !== heroSrc) setHeroSrc(realUrl);
+                    else if (heroSrc !== fallbackImg) setHeroSrc(fallbackImg);
+                  });
+                  return;
+                }
                 if (heroSrc !== fallbackImg) setHeroSrc(fallbackImg);
               }}
             />

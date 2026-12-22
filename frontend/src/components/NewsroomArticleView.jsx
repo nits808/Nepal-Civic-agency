@@ -8,6 +8,7 @@ import { buildDeepLink } from '../utils/socialPostEngine.js';
 import { useEditorAuth } from '../context/EditorAuthContext.jsx';
 import { useLanguage, LanguageToggle } from '../context/LanguageContext.jsx';
 import { localizeCategory } from '../i18n/translator.js';
+import { canLookupOgImage, getCachedOgImage, fetchOriginalArticleImage } from '../utils/ogImageClient.js';
 
 function safeExternalUrl(url) {
   if (!url || typeof url !== 'string') return null;
@@ -82,8 +83,25 @@ export default function NewsroomArticleView({ articles = [] }) {
 
   useEffect(() => {
     const safe = safeExternalUrl(brief.leadStory?.imageUrl);
-    setLeadImgSrc(safe || fallbackLeadImg);
-  }, [brief.leadStory?.imageUrl, fallbackLeadImg]);
+    if (safe) {
+      setLeadImgSrc(safe);
+      return;
+    }
+    const leadUrl = brief.leadStory?.url;
+    const cached = leadUrl ? getCachedOgImage(leadUrl) : undefined;
+    if (cached) {
+      setLeadImgSrc(cached);
+      return;
+    }
+    setLeadImgSrc(fallbackLeadImg);
+    if (cached === undefined && canLookupOgImage(leadUrl)) {
+      let active = true;
+      fetchOriginalArticleImage(leadUrl).then((realUrl) => {
+        if (active && realUrl) setLeadImgSrc(realUrl);
+      });
+      return () => { active = false; };
+    }
+  }, [brief.leadStory?.imageUrl, brief.leadStory?.url, fallbackLeadImg]);
 
   const flashCopy = (label) => {
     setCopyStatus(label);
@@ -233,6 +251,7 @@ export default function NewsroomArticleView({ articles = [] }) {
                         className="nr-lead-photo"
                         loading="lazy"
                         decoding="async"
+                        referrerPolicy="no-referrer"
                         onError={() => {
                           if (leadImgSrc !== fallbackLeadImg) setLeadImgSrc(fallbackLeadImg);
                         }}

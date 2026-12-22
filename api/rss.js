@@ -1,4 +1,5 @@
 import { safeFetch } from './_lib/safeFetch.js';
+import { resolveOgImage } from './_lib/ogImage.js';
 
 const ALLOWED_RSS_CT = /(xml|rss|atom|json|text\/plain)/i;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
@@ -15,6 +16,21 @@ export default async function handler(req, res) {
     const target = req.query?.url;
     if (!target) {
       return res.status(400).send('Missing url parameter');
+    }
+
+    // Safe JSON-only original article photo lookup (no HTML proxied, stays within 12 Vercel functions)
+    if (req.query?.mode === 'og') {
+      try {
+        const imageUrl = await resolveOgImage(target, { timeoutMs: 5500 });
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cache-Control', 'public, s-maxage=86400, stale-while-revalidate=604800');
+        return res.status(200).send(JSON.stringify({ ok: Boolean(imageUrl), imageUrl: imageUrl || null }));
+      } catch {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Cache-Control', 'public, s-maxage=600, stale-while-revalidate=3600');
+        return res.status(200).send(JSON.stringify({ ok: false, imageUrl: null }));
+      }
     }
 
     const fetchRes = await safeFetch(

@@ -4,6 +4,7 @@ import { useModal } from '../ModalContext.jsx';
 import { buildDeepLink } from '../utils/socialPostEngine.js';
 import { useLanguage } from '../context/LanguageContext.jsx';
 import { localizeCategory, localizeSourceInitials } from '../i18n/translator.js';
+import { canLookupOgImage, getCachedOgImage, fetchOriginalArticleImage } from '../utils/ogImageClient.js';
 
 const NAMED_ENTITIES = {
   amp: '&', lt: '<', gt: '>', quot: '"', apos: "'",
@@ -43,13 +44,33 @@ export default function FeedPostCard({
   const clr = CAT_COLORS[cat] || '#1a6aff';
   const fallbackUrl = FALLBACK_IMAGES[cat] || '/images/default-fallback.svg';
   const resolved = resolveArticleImage(locArticle);
-  const [imgSrc, setImgSrc] = useState(resolved.url || fallbackUrl);
-  const [isFallback, setIsFallback] = useState(resolved.type !== 'rss');
+  const cachedOg = locArticle?.link ? getCachedOgImage(locArticle.link) : undefined;
+  const initialReal = resolved.type === 'rss' ? resolved.url : (cachedOg || null);
+  const [imgSrc, setImgSrc] = useState(initialReal || fallbackUrl);
+  const [isFallback, setIsFallback] = useState(!initialReal);
+  const triedOgRef = React.useRef(resolved.type === 'rss' ? false : Boolean(cachedOg === null));
 
   useEffect(() => {
-    setImgSrc(resolved.url || fallbackUrl);
-    setIsFallback(resolved.type !== 'rss');
-  }, [resolved.url, resolved.type, fallbackUrl]);
+    const nextCached = locArticle?.link ? getCachedOgImage(locArticle.link) : undefined;
+    const nextReal = resolved.type === 'rss' ? resolved.url : (nextCached || null);
+    setImgSrc(nextReal || fallbackUrl);
+    setIsFallback(!nextReal);
+    triedOgRef.current = Boolean(nextCached === null);
+  }, [resolved.url, resolved.type, locArticle?.link, fallbackUrl]);
+
+  // If no RSS photo yet, fetch the publisher's real og:image BEFORE leaving a solid SVG fallback
+  useEffect(() => {
+    if (!isFallback || triedOgRef.current || !canLookupOgImage(locArticle?.link)) return;
+    let active = true;
+    triedOgRef.current = true;
+    fetchOriginalArticleImage(locArticle.link).then((realUrl) => {
+      if (active && realUrl) {
+        setImgSrc(realUrl);
+        setIsFallback(false);
+      }
+    });
+    return () => { active = false; };
+  }, [isFallback, locArticle?.link]);
 
   const titleText = decodeEntities(locArticle?.title || '');
   const desc = decodeEntities(locArticle?.description || '').trim();
@@ -142,8 +163,22 @@ export default function FeedPostCard({
           alt={titleText}
           loading="lazy"
           decoding="async"
+          referrerPolicy="no-referrer"
           className={`fb-post-media ${isFallback ? 'is-fallback' : ''}`}
           onError={() => {
+            if (!triedOgRef.current && canLookupOgImage(locArticle?.link)) {
+              triedOgRef.current = true;
+              fetchOriginalArticleImage(locArticle.link).then((realUrl) => {
+                if (realUrl && realUrl !== imgSrc) {
+                  setImgSrc(realUrl);
+                  setIsFallback(false);
+                } else if (imgSrc !== fallbackUrl) {
+                  setImgSrc(fallbackUrl);
+                  setIsFallback(true);
+                }
+              });
+              return;
+            }
             if (imgSrc !== fallbackUrl) {
               setImgSrc(fallbackUrl);
               setIsFallback(true);

@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { probeAllStations } from '../api/_lib/radioProbe.js';
 import { safeFetch } from '../api/_lib/safeFetch.js';
+import { resolveOgImage } from '../api/_lib/ogImage.js';
 
 const RADIO_CACHE_MS = 5 * 60 * 1000;
 let radioStatusCache = { ts: 0, payload: null };
@@ -44,10 +45,28 @@ const rssProxyPlugin = () => ({
   configureServer(server) {
     server.middlewares.use('/api/rss', async (req, res) => {
       try {
-        const targetUrl = new URL(req.url, `http://${req.headers.host}`).searchParams.get('url');
+        const reqUrl = new URL(req.url, `http://${req.headers.host}`);
+        const targetUrl = reqUrl.searchParams.get('url');
+        const mode = reqUrl.searchParams.get('mode');
         if (!targetUrl) {
           res.statusCode = 400;
           return res.end('Missing url parameter');
+        }
+
+        if (mode === 'og') {
+          try {
+            const imageUrl = await resolveOgImage(targetUrl, { timeoutMs: 5500 });
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.setHeader('X-Content-Type-Options', 'nosniff');
+            res.setHeader('Access-Control-Allow-Origin', '*');
+            res.statusCode = 200;
+            return res.end(JSON.stringify({ ok: Boolean(imageUrl), imageUrl: imageUrl || null }));
+          } catch {
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.setHeader('Access-Control-Allow-Origin', '*');
+            res.statusCode = 200;
+            return res.end(JSON.stringify({ ok: false, imageUrl: null }));
+          }
         }
 
         let parsed;

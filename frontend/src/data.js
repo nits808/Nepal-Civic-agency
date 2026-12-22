@@ -359,13 +359,13 @@ export function parseRSS(xml, feed) {
         const encoded = item.getElementsByTagNameNS('*', 'encoded')[0];
         if (encoded) {
           const html = encoded.textContent || encoded.innerHTML || '';
-          const m1 = html.match(/<img[^>]+src=["']([^"']+)["']/i);
+          const m1 = html.match(/<img[^>]+(?:data-src|src)=["']([^"']+)["']/i);
           if (m1) imageUrl = m1[1];
         }
       }
       // 5: <img> in description CDATA
       if (!imageUrl) {
-        const m2 = rawDesc.match(/<img[^>]+src=["']([^"'> ]+)["']/i);
+        const m2 = rawDesc.match(/<img[^>]+(?:data-src|src)=["']([^"'> ]+)["']/i);
         if (m2) imageUrl = m2[1];
       }
       // 6: og:image inside item
@@ -394,7 +394,10 @@ export function parseRSS(xml, feed) {
         if (ytMatch) imageUrl = `https://img.youtube.com/vi/${ytMatch[1]}/hqdefault.jpg`;
       }
 
-      // Reject tracking pixels
+      // Normalize protocol-relative image URLs & reject tracking pixels
+      if (imageUrl && imageUrl.startsWith('//')) {
+        imageUrl = `https:${imageUrl}`;
+      }
       if (imageUrl && (imageUrl.startsWith('data:') || /pixel|tracking/i.test(imageUrl))) {
         imageUrl = null;
       }
