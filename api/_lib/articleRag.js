@@ -34,6 +34,7 @@ const EN_STOPWORDS = new Set([
   'were', 'has', 'have', 'had', 'can', 'could', 'would', 'should', 'will', 'shall',
   'there', 'their', 'into', 'over', 'under', 'more', 'most', 'some', 'many', 'all',
   'any', 'give', 'list', 'find', 'search', 'summary', 'summarize', 'overview', 'please',
+  'explain', 'describe', 'detail', 'details', 'brief', 'briefly', 'meaning', 'mean',
   'government', 'update', 'updates', 'report', 'reports', 'happening', 'going', 'today',
 ]);
 
@@ -249,6 +250,21 @@ function buildGroupMatchClause(group, withTranslationJoin) {
   };
 }
 
+function escapeRegex(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function containsTerm(haystack, term) {
+  if (!haystack || !term) return false;
+  // Use strict word boundaries for short Latin terms (<= 4 chars) so e.g.
+  // "us" never matches "business"/"virus" and "war" never matches "award".
+  if (/^[a-z0-9]{1,4}$/i.test(term)) {
+    const re = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegex(term)}(?![\\p{L}\\p{N}])`, 'iu');
+    return re.test(haystack);
+  }
+  return haystack.includes(term);
+}
+
 function scoreArticleBm25Recency(article, groups, messageLower) {
   const titleL = `${article.title || ''} ${article.title_ne || ''}`.toLowerCase();
   const descL = `${article.description || ''} ${article.description_ne || ''}`.toLowerCase();
@@ -260,19 +276,19 @@ function scoreArticleBm25Recency(article, groups, messageLower) {
   for (const g of groups) {
     let groupHit = false;
     let groupScore = 0;
-    const isDirectMessageTerm = messageLower.includes(g.primary);
+    const isDirectMessageTerm = containsTerm(messageLower, g.primary);
     const queryBoost = isDirectMessageTerm ? 1.4 : 0.9;
 
     for (const term of g.terms) {
-      if (titleL.includes(term)) {
+      if (containsTerm(titleL, term)) {
         groupScore = Math.max(groupScore, 3.0 * queryBoost);
         groupHit = true;
       }
-      if (descL.includes(term)) {
+      if (containsTerm(descL, term)) {
         groupScore = Math.max(groupScore, 1.5 * queryBoost);
         groupHit = true;
       }
-      if (metaL.includes(term)) {
+      if (containsTerm(metaL, term)) {
         groupScore = Math.max(groupScore, 1.5 * queryBoost);
         groupHit = true;
       }
@@ -449,14 +465,18 @@ async function retrieveFromDatabase(db, { message, history, filters }) {
     return { article, score, matchedGroups };
   });
 
-  scored.sort((a, b) => {
+  const matchedOnly = groups.length > 0 ? scored.filter(s => s.matchedGroups > 0) : scored;
+  const rankPool = matchedOnly.length > 0 ? matchedOnly : scored;
+
+  rankPool.sort((a, b) => {
+    if (b.matchedGroups !== a.matchedGroups) return b.matchedGroups - a.matchedGroups;
     if (b.score !== a.score) return b.score - a.score;
     return String(b.article.date || '').localeCompare(String(a.article.date || ''));
   });
 
-  const evidence = scored.slice(0, 14).map(s => s.article);
+  const evidence = rankPool.slice(0, 14).map(s => s.article);
   const matchedCount = groups.length > 0
-    ? scored.filter(s => s.matchedGroups > 0).length
+    ? matchedOnly.length
     : evidence.length;
 
   return { stats, evidence, matchedCount, groups };
