@@ -10,6 +10,13 @@ import {
 } from 'recharts';
 import { CAT_ICONS, resolveArticleImage } from './data.js';
 import { ANALYTICS_API_BASE_URL } from './config.js';
+import { useLanguage } from './context/LanguageContext.jsx';
+import { SENTIMENT_LABELS_NE, SENTIMENT_LEXICON_NE } from './i18n/dictionaries.js';
+import {
+  ensurePureNepaliText,
+  localizeCategory,
+  localizeProvince,
+} from './i18n/translator.js';
 
 const BACKEND = ANALYTICS_API_BASE_URL;
 
@@ -33,6 +40,18 @@ function labelForScore(score) {
   if (score >= -10) return { label: 'Neutral',       emoji: '⚪', color: '#94a3b8' };
   if (score >= -30) return { label: 'Negative',      emoji: '🟠', color: '#f59e0b' };
   return { label: 'Very Negative', emoji: '🔴', color: '#ef4444' };
+}
+
+function localizeSentimentLabel(rawLabel, isNe) {
+  if (!isNe) return rawLabel || 'Analyzing';
+  return SENTIMENT_LABELS_NE[rawLabel] || ensurePureNepaliText(rawLabel || 'विश्लेषण हुँदैछ');
+}
+
+function localizeKeywordPhrase(phrase, isNe) {
+  if (!isNe) return phrase;
+  const key = String(phrase || '').toLowerCase();
+  if (SENTIMENT_LEXICON_NE[key]) return SENTIMENT_LEXICON_NE[key];
+  return ensurePureNepaliText(phrase);
 }
 
 function computeClientSentiment(articles = []) {
@@ -147,52 +166,65 @@ function computeClientSentiment(articles = []) {
   };
 }
 
-function MoodGauge({ score }) {
+function MoodGauge({ score, isNe, formatNumber }) {
   const clamped = Math.max(-100, Math.min(100, score));
   const pct = (clamped + 100) / 2;
   const { color, label } = labelForScore(clamped);
   const rotation = -90 + (pct / 100) * 180;
+  const scoreDisplay = `${clamped > 0 ? '+' : ''}${formatNumber(clamped)}`;
 
   return (
     <div className="mood-gauge-wrap">
       <svg viewBox="0 0 200 110" width="200" height="110" className="mood-gauge-svg">
         <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="var(--bg-raised)" strokeWidth="14" strokeLinecap="round" />
         {[
-          { color:'#ef4444', pct:0, len:20 },
-          { color:'#f59e0b', pct:20, len:20 },
-          { color:'#94a3b8', pct:40, len:20 },
-          { color:'#84cc16', pct:60, len:20 },
-          { color:'#10b981', pct:80, len:20 },
+          { color: '#ef4444', pct: 0, len: 20 },
+          { color: '#f59e0b', pct: 20, len: 20 },
+          { color: '#94a3b8', pct: 40, len: 20 },
+          { color: '#84cc16', pct: 60, len: 20 },
+          { color: '#10b981', pct: 80, len: 20 },
         ].map(({ color: c, pct: start, len }, i) => {
           const startAngle = -90 + (start / 100) * 180;
-          const endAngle   = -90 + ((start + len) / 100) * 180;
+          const endAngle = -90 + ((start + len) / 100) * 180;
           const startRad = (startAngle * Math.PI) / 180;
-          const endRad   = (endAngle * Math.PI) / 180;
+          const endRad = (endAngle * Math.PI) / 180;
           return (
-            <path key={i}
+            <path
+              key={i}
               d={`M ${100 + 80 * Math.cos(startRad)} ${100 + 80 * Math.sin(startRad)} A 80 80 0 0 1 ${100 + 80 * Math.cos(endRad)} ${100 + 80 * Math.sin(endRad)}`}
-              fill="none" stroke={c} strokeWidth="14" strokeLinecap="round" opacity={0.3}
+              fill="none"
+              stroke={c}
+              strokeWidth="14"
+              strokeLinecap="round"
+              opacity={0.3}
             />
           );
         })}
-        <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke={color} strokeWidth="14"
-          strokeLinecap="round" strokeDasharray={`${pct * 2.52} 252`} style={{ transition:'stroke-dasharray 1s ease' }} />
-        <g transform={`rotate(${rotation}, 100, 100)`} style={{ transition:'transform 1s ease' }}>
+        <path
+          d="M 20 100 A 80 80 0 0 1 180 100"
+          fill="none"
+          stroke={color}
+          strokeWidth="14"
+          strokeLinecap="round"
+          strokeDasharray={`${pct * 2.52} 252`}
+          style={{ transition: 'stroke-dasharray 1s ease' }}
+        />
+        <g transform={`rotate(${rotation}, 100, 100)`} style={{ transition: 'transform 1s ease' }}>
           <line x1="100" y1="100" x2="100" y2="28" stroke={color} strokeWidth="2.5" strokeLinecap="round" />
           <circle cx="100" cy="100" r="5" fill={color} />
         </g>
-        <text x="100" y="96" textAnchor="middle" fontSize="22" fontWeight="900" fill={color}>{clamped > 0 ? '+' : ''}{clamped}</text>
+        <text x="100" y="96" textAnchor="middle" fontSize="22" fontWeight="900" fill={color}>{scoreDisplay}</text>
       </svg>
-      <div className="mood-gauge-label" style={{ color }}>{label}</div>
-      <div className="mood-gauge-sub">Nepal Civic Mood Index</div>
+      <div className="mood-gauge-label" style={{ color }}>{localizeSentimentLabel(label, isNe)}</div>
+      <div className="mood-gauge-sub">{isNe ? 'नेपाल नागरिक जनमत सूचकाङ्क' : 'Nepal Civic Mood Index'}</div>
     </div>
   );
 }
 
-function SentimentBar({ label, score, count }) {
+function SentimentBar({ label, score, count, formatNumber }) {
   const pct = Math.max(0, ((score + 100) / 200) * 100);
   const c = score >= 20 ? '#10b981' : score >= 5 ? '#84cc16' :
-            score >= -5 ? '#94a3b8' : score >= -20 ? '#f59e0b' : '#ef4444';
+    score >= -5 ? '#94a3b8' : score >= -20 ? '#f59e0b' : '#ef4444';
   return (
     <div className="sent-bar-row">
       <div className="sent-bar-label">{label}</div>
@@ -201,41 +233,60 @@ function SentimentBar({ label, score, count }) {
         <div className="sent-bar-center" />
       </div>
       <div className="sent-bar-score" style={{ color: c }}>
-        {score > 0 ? '+' : ''}{score}
+        {score > 0 ? '+' : ''}{formatNumber(score)}
       </div>
-      <div className="sent-bar-count">{count}</div>
+      <div className="sent-bar-count">{formatNumber(count)}</div>
     </div>
   );
 }
 
 function ArticleSignalCard({ article, type }) {
+  const { isNe, formatNumber, localizeArticle } = useLanguage();
+  const locArticle = localizeArticle(article);
   const img = resolveArticleImage(article);
   const hasImg = !!img.url;
   const s = article.sentiment || labelForScore(0);
+
   return (
     <a href={article.link || '#'} target="_blank" rel="noopener noreferrer" className="signal-card">
       <div
         className="signal-card-img"
         style={hasImg
           ? { backgroundImage: `url("${img.url}")` }
-          : { background: 'linear-gradient(135deg, rgba(59,130,246,0.25), rgba(16,185,129,0.08))' }
-        } />
+          : { background: 'linear-gradient(135deg, rgba(59,130,246,0.25), rgba(16,185,129,0.08))' }}
+      />
       <div className="signal-card-body">
         <div className="signal-card-meta">
-          <span className="signal-type-pill" style={{ background: type === 'positive' ? '#10b98115' : '#ef444415', color: type === 'positive' ? '#10b981' : '#ef4444', border: `1px solid ${type === 'positive' ? '#10b98130' : '#ef444430'}` }}>
-            {s.emoji} {s.label}
+          <span
+            className="signal-type-pill"
+            style={{
+              background: type === 'positive' ? '#10b98115' : '#ef444415',
+              color: type === 'positive' ? '#10b981' : '#ef4444',
+              border: `1px solid ${type === 'positive' ? '#10b98130' : '#ef444430'}`,
+            }}
+          >
+            {s.emoji} {localizeSentimentLabel(s.label, isNe)}
           </span>
-          <span className="signal-impact">⚡{s.impact ?? 0} impact</span>
+          <span className="signal-impact">
+            ⚡{formatNumber(s.impact ?? 0)} {isNe ? 'प्रभाव' : 'impact'}
+          </span>
         </div>
-        <div className="signal-card-title">{article.title}</div>
+        <div className="signal-card-title">{locArticle.title}</div>
         <div className="signal-card-foot">
-          <span>{article.source}</span>
-          <span>{article.timeAgo}</span>
+          <span>{locArticle.source}</span>
+          <span>{locArticle.timeAgo}</span>
         </div>
         <div className="signal-keywords">
           {(s.topSignals || []).slice(0, 3).map((sig, i) => (
-            <span key={i} className="kw-chip" style={{ color: sig.weight > 0 ? '#10b981' : '#ef4444', background: sig.weight > 0 ? '#10b98112' : '#ef444412' }}>
-              {sig.weight > 0 ? '+' : ''}{sig.phrase}
+            <span
+              key={i}
+              className="kw-chip"
+              style={{
+                color: sig.weight > 0 ? '#10b981' : '#ef4444',
+                background: sig.weight > 0 ? '#10b98112' : '#ef444412',
+              }}
+            >
+              {sig.weight > 0 ? '+' : ''}{localizeKeywordPhrase(sig.phrase, isNe)}
             </span>
           ))}
         </div>
@@ -245,9 +296,10 @@ function ArticleSignalCard({ article, type }) {
 }
 
 export default function SentimentPage({ articles = [] }) {
-  const [report, setReport]   = useState(null);
+  const { effectiveLang, isNe, formatNumber, formatTime } = useLanguage();
+  const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [view, setView]       = useState('overview');
+  const [view, setView] = useState('overview');
   const hasLoadedRef = useRef(false);
   const articlesRef = useRef(articles);
   articlesRef.current = articles;
@@ -275,7 +327,6 @@ export default function SentimentPage({ articles = [] }) {
     setLoading(false);
   }, []);
 
-  // Run once on mount and again only when article count changes
   useEffect(() => {
     loadReport();
   }, [loadReport, articles.length]);
@@ -284,12 +335,22 @@ export default function SentimentPage({ articles = [] }) {
     return (
       <div className="sent-loading">
         <div className="sent-loading-spinner" />
-        <div>Analyzing {articles.length} articles for Nepal civic sentiment...</div>
+        <div>
+          {isNe
+            ? `नेपाल नागरिक जनमत मापनका लागि ${formatNumber(articles.length)} लेखको विश्लेषण हुँदैछ…`
+            : `Analyzing ${articles.length} articles for Nepal civic sentiment...`}
+        </div>
       </div>
     );
   }
 
-  if (!report) return <div className="sent-loading">Failed to compute sentiment report.</div>;
+  if (!report) {
+    return (
+      <div className="sent-loading">
+        {isNe ? 'जनमत प्रतिवेदन तयार गर्न सकिएन।' : 'Failed to compute sentiment report.'}
+      </div>
+    );
+  }
 
   const catEntries = Object.entries(report.byCategory || {}).sort((a, b) => b[1].avg - a[1].avg);
   const provEntries = Object.entries(report.byProvince || {})
@@ -298,53 +359,64 @@ export default function SentimentPage({ articles = [] }) {
 
   const gaugeLabelOverall = typeof report.label === 'object' ? report.label : labelForScore(report.overall || 0);
   const scoreColor = report.overall >= 20 ? '#10b981' : report.overall >= 5 ? '#84cc16' :
-                     report.overall >= -5 ? '#94a3b8' : report.overall >= -20 ? '#f59e0b' : '#ef4444';
+    report.overall >= -5 ? '#94a3b8' : report.overall >= -20 ? '#f59e0b' : '#ef4444';
   const genDate = report.generatedAt ? new Date(report.generatedAt) : null;
-  const genTimeLabel = genDate && !Number.isNaN(genDate.getTime()) ? genDate.toLocaleTimeString() : 'Just now';
+  const genTimeLabel = genDate && !Number.isNaN(genDate.getTime())
+    ? formatTime(genDate, { includeSeconds: true })
+    : (isNe ? 'भर्खरै' : 'Just now');
+
+  const trendData = (report.trend || [])
+    .filter((d) => d.score !== null)
+    .map((d) => ({
+      ...d,
+      displayHour: formatTime(d.hour, effectiveLang),
+    }));
 
   return (
     <div className="sent-page">
       <div className="sent-hero">
         <div className="sent-hero-left">
-          <h1 className="sent-title">🧠 Nepal Civic Mood Intelligence</h1>
+          <h1 className="sent-title">{isNe ? '🧠 नेपाल नागरिक जनमत विश्लेषण' : '🧠 Nepal Civic Mood Intelligence'}</h1>
           <p className="sent-subtitle">
-            Structured sentiment analysis across {report.totalArticles} live articles from {Object.keys(report.byCategory || {}).length} sectors
+            {isNe
+              ? `${formatNumber(Object.keys(report.byCategory || {}).length)} क्षेत्रका ${formatNumber(report.totalArticles)} प्रत्यक्ष समाचारमा आधारित संरचित जनमत विश्लेषण`
+              : `Structured sentiment analysis across ${report.totalArticles} live articles from ${Object.keys(report.byCategory || {}).length} sectors`}
           </p>
           <div className="sent-meta-pills">
             <span className="sent-meta-pill" style={{ color: scoreColor, borderColor: `${scoreColor}30`, background: `${scoreColor}12` }}>
-              {gaugeLabelOverall?.emoji} {gaugeLabelOverall?.label || 'Analyzing'}
+              {gaugeLabelOverall?.emoji} {localizeSentimentLabel(gaugeLabelOverall?.label, isNe)}
             </span>
             <span className="sent-meta-pill">📅 {genTimeLabel}</span>
-            <span className="sent-meta-pill">📰 {report.totalArticles} articles</span>
+            <span className="sent-meta-pill">📰 {formatNumber(report.totalArticles)} {isNe ? 'लेख' : 'articles'}</span>
           </div>
         </div>
-        <MoodGauge score={report.overall || 0} />
+        <MoodGauge score={report.overall || 0} isNe={isNe} formatNumber={formatNumber} />
       </div>
 
       <div className="sent-tabs">
         {[
-          { id:'overview',  label:'📊 Overview' },
-          { id:'category',  label:'🗂️ By Category' },
-          { id:'province',  label:'🗺️ By Province' },
-          { id:'signals',   label:'⚡ Top Signals' },
-          { id:'trend',     label:'📈 24h Trend' },
-        ].map((t) => (
-          <button key={t.id} className={`sent-tab-btn ${view === t.id ? 'active' : ''}`} onClick={() => setView(t.id)}>
-            {t.label}
+          { id: 'overview', label: isNe ? '📊 समग्र विवरण' : '📊 Overview' },
+          { id: 'category', label: isNe ? '🗂️ वर्ग अनुसार' : '🗂️ By Category' },
+          { id: 'province', label: isNe ? '🗺️ प्रदेश अनुसार' : '🗺️ By Province' },
+          { id: 'signals', label: isNe ? '⚡ मुख्य संकेत' : '⚡ Top Signals' },
+          { id: 'trend', label: isNe ? '📈 २४ घण्टे प्रवृत्ति' : '📈 24h Trend' },
+        ].map((item) => (
+          <button key={item.id} className={`sent-tab-btn ${view === item.id ? 'active' : ''}`} onClick={() => setView(item.id)}>
+            {item.label}
           </button>
         ))}
-        <button className="sent-refresh-btn" onClick={loadReport} title="Refresh analysis">↻</button>
+        <button className="sent-refresh-btn" onClick={loadReport} title={isNe ? 'विश्लेषण ताजा गर्नुहोस्' : 'Refresh analysis'}>↻</button>
       </div>
 
       {view === 'overview' && (
         <div className="sent-grid">
           <div className="sent-score-cards">
             {[
-              { label:'Overall Mood',      val:`${report.overall > 0 ? '+' : ''}${report.overall}`, color:scoreColor, icon:'🧭' },
-              { label:'Positive Articles', val:`${report.topPositive?.length || 0}`, color:'#10b981', icon:'⬆️' },
-              { label:'Negative Articles', val:`${report.topNegative?.length || 0}`, color:'#ef4444', icon:'⬇️' },
-              { label:'Sectors Tracked',   val:`${Object.keys(report.byCategory || {}).length}`, color:'#818cf8', icon:'📋' },
-              { label:'Provinces Tracked', val:`${Object.keys(report.byProvince || {}).length}`, color:'#f59e0b', icon:'🗺️' },
+              { label: isNe ? 'समग्र जनमत' : 'Overall Mood', val: `${report.overall > 0 ? '+' : ''}${formatNumber(report.overall)}`, color: scoreColor, icon: '🧭' },
+              { label: isNe ? 'सकारात्मक लेख' : 'Positive Articles', val: formatNumber(report.topPositive?.length || 0), color: '#10b981', icon: '⬆️' },
+              { label: isNe ? 'नकारात्मक लेख' : 'Negative Articles', val: formatNumber(report.topNegative?.length || 0), color: '#ef4444', icon: '⬇️' },
+              { label: isNe ? 'निगरानी क्षेत्र' : 'Sectors Tracked', val: formatNumber(Object.keys(report.byCategory || {}).length), color: '#818cf8', icon: '📋' },
+              { label: isNe ? 'निगरानी प्रदेश' : 'Provinces Tracked', val: formatNumber(Object.keys(report.byProvince || {}).length), color: '#f59e0b', icon: '🗺️' },
             ].map((c, i) => (
               <div key={i} className="sent-score-card" style={{ borderTop: `3px solid ${c.color}` }}>
                 <div className="sent-score-icon">{c.icon}</div>
@@ -356,16 +428,21 @@ export default function SentimentPage({ articles = [] }) {
 
           {report.topKeywords?.length > 0 && (
             <div className="card">
-              <div className="card-head"><span className="card-title">🔑 Dominant Sentiment Signals</span></div>
+              <div className="card-head">
+                <span className="card-title">{isNe ? '🔑 प्रमुख जनमत संकेत शब्दहरू' : '🔑 Dominant Sentiment Signals'}</span>
+              </div>
               <div className="keyword-cloud">
                 {report.topKeywords.slice(0, 16).map((kw, i) => {
                   const kc = kw.weight > 0 ? '#10b981' : '#ef4444';
                   const size = Math.max(0.7, Math.min(1.3, 0.7 + (kw.count / (report.topKeywords[0]?.count || 1)) * 0.6));
                   return (
-                    <span key={i} className="kw-cloud-item"
-                      style={{ fontSize: `${size}rem`, color: kc, border: `1px solid ${kc}30`, background: `${kc}10` }}>
-                      {kw.phrase}
-                      <sup style={{ fontSize: '0.55rem', opacity: 0.7 }}>{kw.count}</sup>
+                    <span
+                      key={i}
+                      className="kw-cloud-item"
+                      style={{ fontSize: `${size}rem`, color: kc, border: `1px solid ${kc}30`, background: `${kc}10` }}
+                    >
+                      {localizeKeywordPhrase(kw.phrase, isNe)}
+                      <sup style={{ fontSize: '0.55rem', opacity: 0.7 }}>{formatNumber(kw.count)}</sup>
                     </span>
                   );
                 })}
@@ -378,15 +455,24 @@ export default function SentimentPage({ articles = [] }) {
       {view === 'category' && (
         <div className="card">
           <div className="card-head">
-            <span className="card-title">🗂️ Sentiment by News Category</span>
-            <span className="card-sub">Ranked by mood score</span>
+            <span className="card-title">{isNe ? '🗂️ समाचार वर्गअनुसार जनमत' : '🗂️ Sentiment by News Category'}</span>
+            <span className="card-sub">{isNe ? 'जनमत अङ्कअनुसार क्रमबद्ध' : 'Ranked by mood score'}</span>
           </div>
           <div className="sent-bar-list">
             <div className="sent-bar-header">
-              <span>Category</span><span>Sentiment Scale (-100 to +100)</span><span>Score</span><span>Articles</span>
+              <span>{isNe ? 'वर्ग' : 'Category'}</span>
+              <span>{isNe ? 'जनमत मापन (-१०० देखि +१००)' : 'Sentiment Scale (-100 to +100)'}</span>
+              <span>{isNe ? 'अङ्क' : 'Score'}</span>
+              <span>{isNe ? 'लेख' : 'Articles'}</span>
             </div>
             {catEntries.map(([cat, data]) => (
-              <SentimentBar key={cat} label={`${CAT_ICONS[cat] || '📰'} ${cat}`} score={data.avg} count={data.count} />
+              <SentimentBar
+                key={cat}
+                label={`${CAT_ICONS[cat] || '📰'} ${localizeCategory(cat, effectiveLang)}`}
+                score={data.avg}
+                count={data.count}
+                formatNumber={formatNumber}
+              />
             ))}
           </div>
         </div>
@@ -395,15 +481,24 @@ export default function SentimentPage({ articles = [] }) {
       {view === 'province' && (
         <div className="card">
           <div className="card-head">
-            <span className="card-title">🗺️ Provincial Civic Mood</span>
-            <span className="card-sub">All 7 provinces</span>
+            <span className="card-title">{isNe ? '🗺️ प्रादेशिक नागरिक जनमत' : '🗺️ Provincial Civic Mood'}</span>
+            <span className="card-sub">{isNe ? `सबै ${formatNumber(7)} प्रदेश` : 'All 7 provinces'}</span>
           </div>
           <div className="sent-bar-list">
             <div className="sent-bar-header">
-              <span>Province</span><span>Sentiment Scale</span><span>Score</span><span>Articles</span>
+              <span>{isNe ? 'प्रदेश' : 'Province'}</span>
+              <span>{isNe ? 'जनमत मापन' : 'Sentiment Scale'}</span>
+              <span>{isNe ? 'अङ्क' : 'Score'}</span>
+              <span>{isNe ? 'लेख' : 'Articles'}</span>
             </div>
             {provEntries.map(([prov, data]) => (
-              <SentimentBar key={prov} label={`📍 ${prov}`} score={data.avg} count={data.count} />
+              <SentimentBar
+                key={prov}
+                label={`📍 ${localizeProvince(prov, effectiveLang)}`}
+                score={data.avg}
+                count={data.count}
+                formatNumber={formatNumber}
+              />
             ))}
           </div>
         </div>
@@ -412,19 +507,19 @@ export default function SentimentPage({ articles = [] }) {
       {view === 'signals' && (
         <div className="sent-signals-grid">
           <div className="card" style={{ borderTop: '3px solid #10b981' }}>
-            <div className="card-head"><span className="card-title">⬆️ Most Positive Articles</span></div>
-            <div style={{ display:'flex', flexDirection:'column', gap:12, padding:'0 16px 16px' }}>
+            <div className="card-head"><span className="card-title">{isNe ? '⬆️ सर्वाधिक सकारात्मक समाचार' : '⬆️ Most Positive Articles'}</span></div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '0 16px 16px' }}>
               {(report.topPositive || []).length > 0
                 ? report.topPositive.map((a, i) => <ArticleSignalCard key={i} article={a} type="positive" />)
-                : <div style={{ color:'var(--text-3)', fontSize:'0.82rem' }}>No strongly positive articles detected yet.</div>}
+                : <div style={{ color: 'var(--text-3)', fontSize: '0.82rem' }}>{isNe ? 'अहिलेसम्म अत्यन्त सकारात्मक समाचार भेटिएन।' : 'No strongly positive articles detected yet.'}</div>}
             </div>
           </div>
           <div className="card" style={{ borderTop: '3px solid #ef4444' }}>
-            <div className="card-head"><span className="card-title">⬇️ Most Negative Articles</span></div>
-            <div style={{ display:'flex', flexDirection:'column', gap:12, padding:'0 16px 16px' }}>
+            <div className="card-head"><span className="card-title">{isNe ? '⬇️ सर्वाधिक नकारात्मक समाचार' : '⬇️ Most Negative Articles'}</span></div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '0 16px 16px' }}>
               {(report.topNegative || []).length > 0
                 ? report.topNegative.map((a, i) => <ArticleSignalCard key={i} article={a} type="negative" />)
-                : <div style={{ color:'var(--text-3)', fontSize:'0.82rem' }}>No strongly negative articles detected yet.</div>}
+                : <div style={{ color: 'var(--text-3)', fontSize: '0.82rem' }}>{isNe ? 'अहिलेसम्म अत्यन्त नकारात्मक समाचार भेटिएन।' : 'No strongly negative articles detected yet.'}</div>}
             </div>
           </div>
         </div>
@@ -433,25 +528,33 @@ export default function SentimentPage({ articles = [] }) {
       {view === 'trend' && (
         <div className="card">
           <div className="card-head">
-            <span className="card-title">📈 24-Hour Nepal Mood Trend</span>
-            <span className="card-sub">Hourly civic sentiment index</span>
+            <span className="card-title">{isNe ? '📈 २४-घण्टे नेपाल जनमत प्रवृत्ति' : '📈 24-Hour Nepal Mood Trend'}</span>
+            <span className="card-sub">{isNe ? 'घण्टागत नागरिक जनमत सूचकाङ्क' : 'Hourly civic sentiment index'}</span>
           </div>
           <div style={{ padding: '8px 0 16px' }}>
             <ResponsiveContainer width="100%" height={280}>
-              <LineChart data={(report.trend || []).filter((d) => d.score !== null)} margin={{ left: -16, right: 16 }}>
+              <LineChart data={trendData} margin={{ left: -16, right: 16 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                <XAxis dataKey="hour" stroke="var(--text-3)" fontSize={10} interval={2} />
-                <YAxis stroke="var(--text-3)" fontSize={11} domain={[-100, 100]} />
-                <ReferenceLine y={0} stroke="var(--border-hi)" strokeDasharray="4 4" label={{ value:'Neutral', fill:'var(--text-3)', fontSize:10 }} />
-                <ReferenceLine y={20}  stroke="#10b98130" />
+                <XAxis
+                  dataKey="displayHour"
+                  stroke="var(--text-3)"
+                  fontSize={10}
+                  interval={2}
+                  tickFormatter={(v) => formatTime(v, effectiveLang)}
+                />
+                <YAxis stroke="var(--text-3)" fontSize={11} domain={[-100, 100]} tickFormatter={(v) => formatNumber(v)} />
+                <ReferenceLine y={0} stroke="var(--border-hi)" strokeDasharray="4 4" label={{ value: isNe ? 'तटस्थ' : 'Neutral', fill: 'var(--text-3)', fontSize: 10 }} />
+                <ReferenceLine y={20} stroke="#10b98130" />
                 <ReferenceLine y={-20} stroke="#ef444430" />
                 <Tooltip
-                  contentStyle={{ background:'var(--bg-surface)', border:'1px solid var(--border)', borderRadius:10, fontSize:12 }}
-                  formatter={(val) => [`${val > 0 ? '+' : ''}${val}`, 'Mood Score']}
+                  contentStyle={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 10, fontSize: 12 }}
+                  formatter={(val) => [`${val > 0 ? '+' : ''}${formatNumber(val)}`, isNe ? 'जनमत अङ्क' : 'Mood Score']}
                 />
                 <Line
-                  type="monotone" dataKey="score"
-                  stroke="#818cf8" strokeWidth={2.5}
+                  type="monotone"
+                  dataKey="score"
+                  stroke="#818cf8"
+                  strokeWidth={2.5}
                   dot={{ r: 3, fill: '#818cf8' }}
                   activeDot={{ r: 6 }}
                 />

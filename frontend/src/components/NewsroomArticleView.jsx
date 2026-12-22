@@ -6,24 +6,8 @@ import {
 import { CAT_COLORS, FALLBACK_IMAGES } from '../data.js';
 import { buildDeepLink } from '../utils/socialPostEngine.js';
 import { useEditorAuth } from '../context/EditorAuthContext.jsx';
-
-const LANG_KEY = 'ncig_newsroom_lang_v1';
-
-function readInitialLang() {
-  if (typeof window !== 'undefined') {
-    const raw = window.location.hash.replace(/^#\/?/, '');
-    const query = raw.split('?')[1] || '';
-    const paramLang = new URLSearchParams(query).get('lang');
-    if (paramLang === 'en' || paramLang === 'ne') return paramLang;
-  }
-  try {
-    const saved = localStorage.getItem(LANG_KEY);
-    if (saved === 'en' || saved === 'ne') return saved;
-  } catch {
-    // ignore storage errors
-  }
-  return 'en';
-}
+import { useLanguage, LanguageToggle } from '../context/LanguageContext.jsx';
+import { localizeCategory } from '../i18n/translator.js';
 
 function safeExternalUrl(url) {
   if (!url || typeof url !== 'string') return null;
@@ -46,7 +30,7 @@ function jumpToCitation(num, openSources) {
   }, 40);
 }
 
-function CiteRefs({ nums = [], onJump }) {
+function CiteRefs({ nums = [], onJump, formatNumber, isNe }) {
   if (!nums.length) return null;
   return (
     <sup className="nr-cite-sup">
@@ -56,9 +40,9 @@ function CiteRefs({ nums = [], onJump }) {
           type="button"
           className="nr-cite-btn"
           onClick={() => onJump(n)}
-          title={`Source [${n}]`}
+          title={isNe ? `स्रोत [${formatNumber(n)}]` : `Source [${n}]`}
         >
-          {n}
+          {formatNumber(n)}
         </button>
       ))}
     </sup>
@@ -67,43 +51,17 @@ function CiteRefs({ nums = [], onJump }) {
 
 export default function NewsroomArticleView({ articles = [] }) {
   const { isEditor } = useEditorAuth();
-  const [lang, setLang] = useState(readInitialLang);
+  const { effectiveLang, isNe, setLang, localizeArticles, formatNumber } = useLanguage();
   const [edition, setEdition] = useState('all');
   const [windowHours, setWindowHours] = useState(48);
   const [copyStatus, setCopyStatus] = useState('');
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [leadImgSrc, setLeadImgSrc] = useState('');
 
-  useEffect(() => {
-    const onHash = () => {
-      const raw = window.location.hash.replace(/^#\/?/, '');
-      const query = raw.split('?')[1] || '';
-      const paramLang = new URLSearchParams(query).get('lang');
-      if ((paramLang === 'en' || paramLang === 'ne') && paramLang !== lang) {
-        setLang(paramLang);
-      }
-    };
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
-  }, [lang]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(LANG_KEY, lang);
-    } catch {
-      // ignore storage errors
-    }
-    if (typeof window !== 'undefined') {
-      const raw = window.location.hash.replace(/^#\/?/, '');
-      const [routePart, queryPart = ''] = raw.split('?');
-      if (routePart === 'analytics' || !routePart) {
-        const params = new URLSearchParams(queryPart);
-        params.set('tab', 'newsroom');
-        params.set('lang', lang);
-        window.history.replaceState(null, '', `#/analytics?${params.toString()}`);
-      }
-    }
-  }, [lang]);
+  const localizedArticles = useMemo(
+    () => localizeArticles(articles),
+    [articles, localizeArticles]
+  );
 
   const activeCategories = useMemo(() => {
     const counts = {};
@@ -116,8 +74,8 @@ export default function NewsroomArticleView({ articles = [] }) {
   }, [articles]);
 
   const brief = useMemo(
-    () => generateNewsroomArticle(articles, { edition, windowHours, lang }),
-    [articles, edition, windowHours, lang]
+    () => generateNewsroomArticle(localizedArticles, { edition, windowHours, lang: effectiveLang }),
+    [localizedArticles, edition, windowHours, effectiveLang]
   );
 
   const fallbackLeadImg = FALLBACK_IMAGES[brief.leadStory?.category] || '/images/default-fallback.svg';
@@ -127,15 +85,13 @@ export default function NewsroomArticleView({ articles = [] }) {
     setLeadImgSrc(safe || fallbackLeadImg);
   }, [brief.leadStory?.imageUrl, fallbackLeadImg]);
 
-  const isNe = lang === 'ne';
-
   const flashCopy = (label) => {
     setCopyStatus(label);
     setTimeout(() => setCopyStatus((cur) => (cur === label ? '' : cur)), 2000);
   };
 
   const handleCopyLink = async () => {
-    const link = buildDeepLink({ kind: 'newsroom', lang });
+    const link = buildDeepLink({ kind: 'newsroom', lang: effectiveLang });
     try {
       await navigator.clipboard.writeText(link);
       flashCopy('link');
@@ -146,53 +102,37 @@ export default function NewsroomArticleView({ articles = [] }) {
 
   const openOriginalStory = (id) => {
     if (!id) return;
-    window.location.hash = `#/story?id=${encodeURIComponent(id)}`;
+    window.location.hash = `#/story?id=${encodeURIComponent(id)}&lang=${encodeURIComponent(effectiveLang)}`;
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const openInEditorStudio = () => {
-    window.location.hash = `#/editor?tab=studio&brief=${encodeURIComponent(lang)}`;
+    window.location.hash = `#/editor?tab=studio&brief=${encodeURIComponent(effectiveLang)}`;
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const onJump = (num) => jumpToCitation(num, setSourcesOpen);
   const leadHref = safeExternalUrl(brief.leadStory?.url);
   const leadAccent = CAT_COLORS[brief.leadStory?.category] || '#DC143C';
+  const wordmark = isNe ? 'नेपाल नागरिक सूचना' : 'Nepal Civic Intelligence';
 
   return (
     <div className={`nr-shell ${isNe ? 'lang-ne' : 'lang-en'}`}>
       {/* Edition Controls Bar */}
       <div className="nr-toolbar no-print">
         <div className="nr-toolbar-group">
-          <div className="newsroom-lang-toggle" role="group" aria-label="Edition language">
-            <button
-              type="button"
-              className={lang === 'en' ? 'active' : ''}
-              onClick={() => setLang('en')}
-              aria-pressed={lang === 'en'}
-            >
-              English
-            </button>
-            <button
-              type="button"
-              className={lang === 'ne' ? 'active' : ''}
-              onClick={() => setLang('ne')}
-              aria-pressed={lang === 'ne'}
-            >
-              नेपाली
-            </button>
-          </div>
+          <LanguageToggle />
 
           <select
             className="story-select"
             value={edition}
             onChange={(e) => setEdition(e.target.value)}
-            aria-label="Select edition desk"
+            aria-label={isNe ? 'संस्करण डेस्क छान्नुहोस्' : 'Select edition desk'}
           >
-            <option value="all">{CAT_LABELS.all[lang]}</option>
+            <option value="all">{CAT_LABELS.all[effectiveLang]}</option>
             {activeCategories.map((cat) => (
               <option key={cat} value={cat}>
-                {CAT_LABELS[cat]?.[lang] || cat}
+                {CAT_LABELS[cat]?.[effectiveLang] || localizeCategory(cat, effectiveLang)}
               </option>
             ))}
           </select>
@@ -201,7 +141,7 @@ export default function NewsroomArticleView({ articles = [] }) {
             className="story-select"
             value={windowHours}
             onChange={(e) => setWindowHours(Number(e.target.value))}
-            aria-label="Select time window"
+            aria-label={isNe ? 'समयावधि छान्नुहोस्' : 'Select time window'}
           >
             <option value={24}>{isNe ? 'पछिल्लो २४ घण्टा' : 'Last 24h'}</option>
             <option value={48}>{isNe ? 'पछिल्लो ४८ घण्टा' : 'Last 48h'}</option>
@@ -211,7 +151,9 @@ export default function NewsroomArticleView({ articles = [] }) {
 
         <div className="nr-toolbar-actions">
           <button type="button" className="btn" onClick={handleCopyLink} disabled={brief.empty}>
-            {copyStatus === 'link' ? '✓ Link Copied' : isNe ? '🔗 लिंक कपी' : '🔗 Copy Link'}
+            {copyStatus === 'link'
+              ? (isNe ? '✓ लिंक कपी भयो' : '✓ Link Copied')
+              : (isNe ? '🔗 लिंक कपी' : '🔗 Copy Link')}
           </button>
           <button type="button" className="btn" onClick={() => window.print()} disabled={brief.empty}>
             🖨 {isNe ? 'प्रिन्ट' : 'Print'}
@@ -226,36 +168,33 @@ export default function NewsroomArticleView({ articles = [] }) {
 
       {/* Broadsheet Publication */}
       <article className="nr-paper">
-        {/* Top Masthead */}
         <header className="nr-masthead">
           <div className="nr-masthead-top">
             <span className="nr-masthead-date">{brief.meta.dateFormatted}</span>
             <span className="nr-masthead-edition">
-              {isNe ? 'दैनिक नागरिक संस्करण' : 'DAILY CIVIC EDITION'} · {CAT_LABELS[edition]?.[lang] || edition}
+              {isNe ? 'दैनिक नागरिक संस्करण' : 'DAILY CIVIC EDITION'} · {CAT_LABELS[edition]?.[effectiveLang] || localizeCategory(edition, effectiveLang)}
             </span>
           </div>
 
-          <div className="nr-wordmark">Nepal Civic Intelligence</div>
+          <div className="nr-wordmark">{wordmark}</div>
 
           <div className="nr-masthead-meta">
             <span>{isNe ? 'सम्पादकीय विश्लेषण डेस्क' : 'By the Editorial Intelligence Desk'}</span>
             <span>·</span>
-            <span>{brief.meta.readMinutes} {isNe ? 'मिनेट पठन' : 'min read'}</span>
+            <span>{formatNumber(brief.meta.readMinutes)} {isNe ? 'मिनेट पठन' : 'min read'}</span>
             <span>·</span>
             <span>
-              {brief.meta.articlesScanned} {isNe ? 'रिपोर्ट' : 'reports'} · {brief.meta.sourcesCount} {isNe ? 'स्रोत' : 'outlets'}
+              {formatNumber(brief.meta.articlesScanned)} {isNe ? 'रिपोर्ट' : 'reports'} · {formatNumber(brief.meta.sourcesCount)} {isNe ? 'स्रोत' : 'outlets'}
             </span>
-            {brief.meta.otherLanguageCount > 0 && (
+            {!isNe && brief.meta.otherLanguageCount > 0 && (
               <>
                 <span>·</span>
                 <button
                   type="button"
                   className="nr-alt-lang-btn no-print"
-                  onClick={() => setLang(isNe ? 'en' : 'ne')}
+                  onClick={() => setLang('ne')}
                 >
-                  {isNe
-                    ? `English संस्करण (${brief.meta.otherLanguageCount}) →`
-                    : `नेपाली संस्करण (${brief.meta.otherLanguageCount}) →`}
+                  {`नेपाली संस्करण (${brief.meta.otherLanguageCount}) →`}
                 </button>
               </>
             )}
@@ -266,11 +205,16 @@ export default function NewsroomArticleView({ articles = [] }) {
           <div className="nr-notice-stack">
             {brief.meta.windowNote && <div className="nr-notice">{brief.meta.windowNote}</div>}
             {brief.meta.languageFallbackNote && <div className="nr-notice">{brief.meta.languageFallbackNote}</div>}
-            {copyStatus === 'err' && <div className="nr-notice">Clipboard blocked — use Print or select text manually.</div>}
+            {copyStatus === 'err' && (
+              <div className="nr-notice">
+                {isNe
+                  ? 'क्लिपबोर्ड अवरुद्ध भयो — प्रिन्ट प्रयोग गर्नुहोस् वा पाठ म्यानुअल रूपमा छान्नुहोस्।'
+                  : 'Clipboard blocked — use Print or select text manually.'}
+              </div>
+            )}
           </div>
         )}
 
-        {/* Curated Edition Title & Deck */}
         <div className="nr-title-block">
           <h1 className="nr-headline">{brief.headline}</h1>
           <p className="nr-deck">{brief.deck}</p>
@@ -278,7 +222,6 @@ export default function NewsroomArticleView({ articles = [] }) {
 
         {!brief.empty && (
           <>
-            {/* HERO LEAD STORY — 2-column broadsheet feature */}
             {brief.leadStory && (
               <section className="nr-lead-section" style={{ '--lead-accent': leadAccent }}>
                 <div className="nr-lead-grid">
@@ -319,7 +262,7 @@ export default function NewsroomArticleView({ articles = [] }) {
 
                     <h2 className="nr-lead-headline">
                       {brief.leadStory.headline}
-                      <CiteRefs nums={[brief.leadStory.citationNum]} onJump={onJump} />
+                      <CiteRefs nums={[brief.leadStory.citationNum]} onJump={onJump} formatNumber={formatNumber} isNe={isNe} />
                     </h2>
 
                     <div className="nr-consensus-strip">
@@ -331,7 +274,7 @@ export default function NewsroomArticleView({ articles = [] }) {
                       {brief.leadStory.paragraphs.map((p, idx) => (
                         <p key={idx}>
                           {p.text}
-                          <CiteRefs nums={p.citationNums} onJump={onJump} />
+                          <CiteRefs nums={p.citationNums} onJump={onJump} formatNumber={formatNumber} isNe={isNe} />
                         </p>
                       ))}
                     </div>
@@ -361,7 +304,6 @@ export default function NewsroomArticleView({ articles = [] }) {
                   </div>
                 </div>
 
-                {/* Why It Matters Callout */}
                 <div className="nr-why-box">
                   <span className="nr-why-label">
                     {isNe ? 'किन महत्त्वपूर्ण छ' : 'WHY IT MATTERS'}
@@ -371,7 +313,6 @@ export default function NewsroomArticleView({ articles = [] }) {
               </section>
             )}
 
-            {/* WHAT ELSE MATTERS — Clean 2x2 executive briefing cards */}
             {brief.takeaways.length > 0 && (
               <section className="nr-section">
                 <div className="nr-section-rule">
@@ -387,13 +328,13 @@ export default function NewsroomArticleView({ articles = [] }) {
                           <span style={{ color: catClr }}>{t.catLabel}</span>
                           {t.sourceCount > 1 && (
                             <span className="nr-multi-src">
-                              {t.sourceCount} {isNe ? 'स्रोत' : 'sources'}
+                              {formatNumber(t.sourceCount)} {isNe ? 'स्रोत' : 'sources'}
                             </span>
                           )}
                         </div>
                         <h3 className="nr-brief-title">
                           {t.id ? (
-                            <a href={`#/story?id=${encodeURIComponent(t.id)}`} onClick={(e) => { e.preventDefault(); openOriginalStory(t.id); }}>
+                            <a href={`#/story?id=${encodeURIComponent(t.id)}&lang=${encodeURIComponent(effectiveLang)}`} onClick={(e) => { e.preventDefault(); openOriginalStory(t.id); }}>
                               {t.text}
                             </a>
                           ) : href ? (
@@ -401,7 +342,7 @@ export default function NewsroomArticleView({ articles = [] }) {
                           ) : (
                             t.text
                           )}
-                          <CiteRefs nums={t.citationNums} onJump={onJump} />
+                          <CiteRefs nums={t.citationNums} onJump={onJump} formatNumber={formatNumber} isNe={isNe} />
                         </h3>
                         {t.summary && <p className="nr-brief-summary">{t.summary}</p>}
                         <div className="nr-brief-meta">
@@ -416,7 +357,6 @@ export default function NewsroomArticleView({ articles = [] }) {
               </section>
             )}
 
-            {/* KEY NUMBERS */}
             {brief.keyNumbers.length > 0 && (
               <section className="nr-section">
                 <div className="nr-section-rule">
@@ -428,7 +368,7 @@ export default function NewsroomArticleView({ articles = [] }) {
                       <div className="nr-stat-value">{kn.value}</div>
                       <div className="nr-stat-context">
                         {kn.context}
-                        <CiteRefs nums={[kn.citationNum]} onJump={onJump} />
+                        <CiteRefs nums={[kn.citationNum]} onJump={onJump} formatNumber={formatNumber} isNe={isNe} />
                       </div>
                       <div className="nr-stat-src">{kn.source}</div>
                     </div>
@@ -437,7 +377,6 @@ export default function NewsroomArticleView({ articles = [] }) {
               </section>
             )}
 
-            {/* SECTOR DESKS — Balanced 2-col broadsheet columns */}
             {brief.sectorBriefs.length > 0 && (
               <section className="nr-section">
                 <div className="nr-section-rule">
@@ -451,7 +390,7 @@ export default function NewsroomArticleView({ articles = [] }) {
                         <div className="nr-desk-head" style={{ borderBottomColor: clr }}>
                           <span style={{ color: clr }}>{sb.label}</span>
                           <span className="nr-desk-count">
-                            {sb.totalStories} {isNe ? 'विषय' : 'stories'}
+                            {formatNumber(sb.totalStories)} {isNe ? 'विषय' : 'stories'}
                           </span>
                         </div>
                         <ul className="nr-desk-list">
@@ -465,12 +404,12 @@ export default function NewsroomArticleView({ articles = [] }) {
                                   ) : (
                                     it.headline
                                   )}
-                                  <CiteRefs nums={[it.citationNum]} onJump={onJump} />
+                                  <CiteRefs nums={[it.citationNum]} onJump={onJump} formatNumber={formatNumber} isNe={isNe} />
                                 </h4>
                                 {it.excerpt && <p>{it.excerpt}</p>}
                                 <div className="nr-desk-meta">
                                   {it.source} · {it.timeAgo}
-                                  {it.sourceCount > 1 ? ` · +${it.sourceCount - 1} ${isNe ? 'अन्य' : 'more'}` : ''}
+                                  {it.sourceCount > 1 ? ` · +${formatNumber(it.sourceCount - 1)} ${isNe ? 'अन्य' : 'more'}` : ''}
                                 </div>
                               </li>
                             );
@@ -483,7 +422,6 @@ export default function NewsroomArticleView({ articles = [] }) {
               </section>
             )}
 
-            {/* REGIONAL SNAPSHOT */}
             {brief.regionalPulse.length > 0 && (
               <section className="nr-section">
                 <div className="nr-section-rule">
@@ -496,7 +434,7 @@ export default function NewsroomArticleView({ articles = [] }) {
                       <div key={rp.province} className="nr-region-row">
                         <div className="nr-region-name">
                           <strong>{rp.label}</strong>
-                          <span>{rp.count} {isNe ? 'रिपोर्ट' : 'reports'}</span>
+                          <span>{formatNumber(rp.count)} {isNe ? 'रिपोर्ट' : 'reports'}</span>
                         </div>
                         <div className="nr-region-headline">
                           {href ? (
@@ -504,7 +442,7 @@ export default function NewsroomArticleView({ articles = [] }) {
                           ) : (
                             rp.topHeadline
                           )}
-                          <CiteRefs nums={[rp.citationNum]} onJump={onJump} />
+                          <CiteRefs nums={[rp.citationNum]} onJump={onJump} formatNumber={formatNumber} isNe={isNe} />
                           <span className="nr-region-src"> — {rp.source}</span>
                         </div>
                       </div>
@@ -514,7 +452,6 @@ export default function NewsroomArticleView({ articles = [] }) {
               </section>
             )}
 
-            {/* Collapsible Source Verification Index */}
             {brief.citations.length > 0 && (
               <details
                 className="nr-sources-details"
@@ -523,7 +460,7 @@ export default function NewsroomArticleView({ articles = [] }) {
               >
                 <summary>
                   <span>
-                    {isNe ? 'सन्दर्भ र स्रोत सूची' : 'Sources & Verification Index'} ({brief.citations.length})
+                    {isNe ? 'सन्दर्भ र स्रोत सूची' : 'Sources & Verification Index'} ({formatNumber(brief.citations.length)})
                   </span>
                 </summary>
                 <ol className="nr-sources-list">
@@ -531,7 +468,7 @@ export default function NewsroomArticleView({ articles = [] }) {
                     const href = safeExternalUrl(c.url);
                     return (
                       <li key={c.num} id={`nr-cite-${c.num}`}>
-                        <span className="nr-cite-idx">{c.num}</span>
+                        <span className="nr-cite-idx">{formatNumber(c.num)}</span>
                         <div className="nr-cite-entry">
                           {href ? (
                             <a href={href} target="_blank" rel="noopener noreferrer">{c.title}</a>
@@ -548,7 +485,7 @@ export default function NewsroomArticleView({ articles = [] }) {
             )}
 
             <footer className="nr-footer">
-              <strong>Nepal Civic Intelligence</strong>
+              <strong>{wordmark}</strong>
               <span>
                 {isNe
                   ? 'प्रत्येक तथ्य माथि सूचीकृत मूल सञ्चारमाध्यमबाट प्रमाणित गरी संकलित गरिएको छ।'

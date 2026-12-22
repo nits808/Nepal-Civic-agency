@@ -9,14 +9,18 @@ import { NewArticleToast, BackendStatus } from './UIComponents.jsx';
 import CommandPalette from './CommandPalette.jsx';
 import { ErrorBoundary } from './ErrorBoundary.jsx';
 import { useModal } from './ModalContext.jsx';
+import { useLanguage, LanguageToggle } from './context/LanguageContext.jsx';
+import { FEED_TYPES_NE } from './i18n/dictionaries.js';
 
 function SidebarClock() {
   const [clock, setClock] = useState(new Date());
+  const { effectiveLang, formatTime, formatNumber } = useLanguage();
   useEffect(() => {
     const t = setInterval(() => setClock(new Date()), 1000);
     return () => clearInterval(t);
   }, []);
-  return <div className="logo-sub">v4.0&nbsp;&middot;&nbsp;{clock.toLocaleTimeString('en-US')}</div>;
+  const ver = effectiveLang === 'ne' ? `संस्करण ${formatNumber('4.0')}` : 'v4.0';
+  return <div className="logo-sub">{ver}&nbsp;&middot;&nbsp;{formatTime(clock, { includeSeconds: true })}</div>;
 }
 
 const DashboardPage = lazy(() =>
@@ -46,39 +50,40 @@ const EditorWorkstationPage = lazy(() =>
 const SentimentPage = lazy(() => import('./SentimentPage.jsx'));
 
 function PageLoader() {
+  const { t } = useLanguage();
   return (
     <div className="card" style={{ padding: 20, textAlign: 'center', color: 'var(--text-3)' }}>
-      Loading page...
+      {t('loadingPage')}
     </div>
   );
 }
 
 // Full desktop sidebar nav items (strictly public read-only routes)
-const NAV = [
-  { id:'front',      icon:'🏠', label:'Front Page'        },
-  { id:'dashboard',  icon:'📊', label:'Dashboard'         },
-  { id:'map',        icon:'🗺️', label:'Nepal Map'          },
-  { id:'projects',   icon:'🏗️', label:'Projects Tracker'  },
-  { id:'analytics',  icon:'📈', label:'Analytics'         },
-  { id:'sentiment',  icon:'🧠', label:'Sentiment Tracker' },
-  { id:'explorer',   icon:'🔍', label:'Policy & News Explorer'    },
-  { id:'chat',       icon:'🤖', label:'News Assistant'      },
+const NAV_ITEMS = [
+  { id: 'front', icon: '🏠' },
+  { id: 'dashboard', icon: '📊' },
+  { id: 'map', icon: '🗺️' },
+  { id: 'projects', icon: '🏗️' },
+  { id: 'analytics', icon: '📈' },
+  { id: 'sentiment', icon: '🧠' },
+  { id: 'explorer', icon: '🔍' },
+  { id: 'chat', icon: '🤖' },
 ];
 
 // Compact bottom-bar items (mobile)
-const MOBILE_NAV = [
-  { id:'front',     icon:'🏠', label:'Home'     },
-  { id:'dashboard', icon:'📊', label:'Dash'     },
-  { id:'map',       icon:'🗺️', label:'Map'       },
-  { id:'projects',  icon:'🏗️', label:'Projects' },
-  { id:'analytics', icon:'📈', label:'Stats'    },
-  { id:'sentiment', icon:'🧠', label:'Mood'     },
-  { id:'chat',      icon:'🤖', label:'News'       },
+const MOBILE_NAV_ITEMS = [
+  { id: 'front', icon: '🏠' },
+  { id: 'dashboard', icon: '📊' },
+  { id: 'map', icon: '🗺️' },
+  { id: 'projects', icon: '🏗️' },
+  { id: 'analytics', icon: '📈' },
+  { id: 'sentiment', icon: '🧠' },
+  { id: 'chat', icon: '🤖' },
 ];
 
 function getInitialTheme() {
   try { const s = localStorage.getItem('ncig-theme'); if (s) return s; } catch (_) {}
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  return typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ? 'dark' : 'light';
 }
 
 function getInitialSidebar() {
@@ -86,7 +91,7 @@ function getInitialSidebar() {
   return typeof window !== 'undefined' && window.innerWidth > 768;
 }
 
-const VALID_PAGES = new Set([...NAV.map(n => n.id), 'story', 'editor']);
+const VALID_PAGES = new Set([...NAV_ITEMS.map((n) => n.id), 'story', 'editor']);
 
 function parseHashRoute() {
   if (typeof window === 'undefined') return { page: 'front', params: new URLSearchParams() };
@@ -106,6 +111,16 @@ function getInitialPage() {
 export default function App() {
   const [page, setPage] = useState(getInitialPage);
   const { openModal } = useModal();
+  const {
+    lang,
+    effectiveLang,
+    isNe,
+    setIsEditorRoute,
+    t,
+    formatNumber,
+    formatTime,
+    enqueueTranslations,
+  } = useLanguage();
   const handledDeepLinkRef = useRef(null);
   const {
     articles, loading, isRefreshing, feedStatus, lastUpdated, refetch,
@@ -113,11 +128,23 @@ export default function App() {
     backendOnline, wsConnected, newArticleToast,
   } = useNews();
 
-  const [theme,          setTheme]          = useState(getInitialTheme);
-  const [toastVisible,   setToastVisible]   = useState(false);
-  const [sidebarOpen,    setSidebarOpen]    = useState(getInitialSidebar); // desktop collapse
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);             // mobile drawer
-  const [cmdOpen,        setCmdOpen]        = useState(false);
+  const [theme, setTheme] = useState(getInitialTheme);
+  const [toastVisible, setToastVisible] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(getInitialSidebar); // desktop collapse
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false); // mobile drawer
+  const [cmdOpen, setCmdOpen] = useState(false);
+
+  // Sync editor isolation with LanguageContext
+  useEffect(() => {
+    setIsEditorRoute(page === 'editor');
+  }, [page, setIsEditorRoute]);
+
+  // Prioritize background batch translation when Nepali mode is active
+  useEffect(() => {
+    if (effectiveLang === 'ne' && articles.length > 0) {
+      enqueueTranslations(articles.slice(0, 60), { prioritize: true });
+    }
+  }, [effectiveLang, articles, enqueueTranslations]);
 
   // Sync URL hash for back/forward & shareable deep links (#/front?article=...)
   useEffect(() => {
@@ -135,11 +162,19 @@ export default function App() {
       window.history.replaceState(null, '', '#/editor?tab=sources');
       return;
     }
-    const { page: currentHashPage } = parseHashRoute();
+    const { page: currentHashPage, params } = parseHashRoute();
     if (currentHashPage !== page) {
-      window.history.replaceState(null, '', `#/${page}`);
+      if (page === 'editor') {
+        window.history.replaceState(null, '', '#/editor');
+      } else {
+        const nextParams = new URLSearchParams();
+        if (params.get('id') && page === 'story') nextParams.set('id', params.get('id'));
+        if (params.get('tab') && (page === 'analytics' || page === 'explorer')) nextParams.set('tab', params.get('tab'));
+        nextParams.set('lang', lang);
+        window.history.replaceState(null, '', `#/${page}?${nextParams.toString()}`);
+      }
     }
-  }, [page]);
+  }, [page, lang]);
 
   // Redirect legacy #/front?article=<id> links straight to full original article page (#/story?id=<id>)
   useEffect(() => {
@@ -148,11 +183,15 @@ export default function App() {
     const articleId = params.get('article');
     if (routePage === 'front' && articleId && handledDeepLinkRef.current !== articleId) {
       handledDeepLinkRef.current = articleId;
-      window.history.replaceState(null, '', `#/story?id=${encodeURIComponent(articleId)}`);
+      window.history.replaceState(
+        null,
+        '',
+        `#/story?id=${encodeURIComponent(articleId)}&lang=${encodeURIComponent(lang)}`
+      );
       setPage('story');
       window.scrollTo({ top: 0, behavior: 'auto' });
     }
-  }, [articles, page, openModal]);
+  }, [articles, page, openModal, lang]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -172,7 +211,7 @@ export default function App() {
   // Ctrl+K global shortcut
   useEffect(() => {
     const handler = (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') { e.preventDefault(); setCmdOpen(o => !o); }
+      if ((e.metaKey || e.ctrlKey) && e.key === 'k') { e.preventDefault(); setCmdOpen((o) => !o); }
       if (e.key === 'Escape') { setCmdOpen(false); setMobileMenuOpen(false); }
     };
     window.addEventListener('keydown', handler);
@@ -181,9 +220,9 @@ export default function App() {
 
   useEffect(() => { if (newArticleToast) setToastVisible(true); }, [newArticleToast]);
 
-  const toggleTheme     = useCallback(() => setTheme(t => t === 'dark' ? 'light' : 'dark'), []);
-  const toggleSidebar   = useCallback(() => setSidebarOpen(o => !o), []);
-  const openMobileMenu  = useCallback(() => setMobileMenuOpen(true), []);
+  const toggleTheme = useCallback(() => setTheme((tPrev) => (tPrev === 'dark' ? 'light' : 'dark')), []);
+  const toggleSidebar = useCallback(() => setSidebarOpen((o) => !o), []);
+  const openMobileMenu = useCallback(() => setMobileMenuOpen(true), []);
   const closeMobileMenu = useCallback(() => setMobileMenuOpen(false), []);
 
   // Navigate, close mobile drawer, and reset scroll so fixed ticker never occludes topbar
@@ -195,6 +234,7 @@ export default function App() {
 
   const connStatus = loading ? 'loading' : connectedFeeds > 0 ? 'ok' : 'error';
   const pct = totalFeeds > 0 ? Math.min(100, Math.round((progress.done / totalFeeds) * 100)) : 0;
+  const activeFeedTypes = isNe ? FEED_TYPES_NE : FEED_TYPES;
 
   const renderPage = () => {
     switch (page) {
@@ -215,8 +255,8 @@ export default function App() {
   const SidebarContent = ({ onNavigate }) => (
     <>
       <div className="sidebar-logo">
-        <img className="logo-flag" src="/nepal-flag.svg" alt="Nepal Flag" />
-        <div className="logo-text">Civic Intelligence Graph</div>
+        <img className="logo-flag" src="/nepal-flag.svg" alt={isNe ? 'नेपालको झण्डा' : 'Nepal Flag'} />
+        <div className="logo-text">{t('brandFull')}</div>
         <SidebarClock />
       </div>
 
@@ -228,8 +268,12 @@ export default function App() {
         <div style={{ padding: '8px 16px', borderBottom: '1px solid var(--border)' }}>
           <div style={{ fontSize: '0.65rem', color: 'var(--text-4)', marginBottom: 5 }}>
             {loading
-              ? `Fetching ${Math.min(progress.done, totalFeeds)}/${totalFeeds} feeds…`
-              : `Syncing ${Math.min(progress.done, totalFeeds)}/${totalFeeds}…`}
+              ? (isNe
+                  ? `${formatNumber(Math.min(progress.done, totalFeeds))}/${formatNumber(totalFeeds)} फिड तानिँदैछ…`
+                  : `Fetching ${Math.min(progress.done, totalFeeds)}/${totalFeeds} feeds…`)
+              : (isNe
+                  ? `${formatNumber(Math.min(progress.done, totalFeeds))}/${formatNumber(totalFeeds)} समक्रमण हुँदैछ…`
+                  : `Syncing ${Math.min(progress.done, totalFeeds)}/${totalFeeds}…`)}
           </div>
           <div className="progress-rail">
             <div className="progress-fill" style={{ width: `${pct}%` }} />
@@ -240,64 +284,68 @@ export default function App() {
       {!loading && (
         <div style={{ padding: '10px 16px', borderBottom: '1px solid var(--border)', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           {[
-            { label:`${mediaFeeds} Media`, color:'#1a6aff' },
-            { label:`${govFeeds} Govt`,    color:'#DC143C' },
-            { label:`${intlFeeds} Intl`,   color:'#7c3aed' },
-          ].map((t, i) => (
-            <span key={i} className="type-pill" style={{ background:`${t.color}12`, color:t.color, border:`1px solid ${t.color}30` }}>
-              {t.label}
+            { label: isNe ? `${formatNumber(mediaFeeds)} मिडिया` : `${mediaFeeds} Media`, color: '#1a6aff' },
+            { label: isNe ? `${formatNumber(govFeeds)} सरकारी` : `${govFeeds} Govt`, color: '#DC143C' },
+            { label: isNe ? `${formatNumber(intlFeeds)} अन्तर्राष्ट्रिय` : `${intlFeeds} Intl`, color: '#7c3aed' },
+          ].map((pill, i) => (
+            <span key={i} className="type-pill" style={{ background: `${pill.color}12`, color: pill.color, border: `1px solid ${pill.color}30` }}>
+              {pill.label}
             </span>
           ))}
         </div>
       )}
 
       <div className="nav-group">
-        <div className="nav-label">Navigation</div>
-        {NAV.map(n => (
-          <button key={n.id} className={`nav-btn ${page === n.id ? 'active' : ''}`}
-            onClick={() => onNavigate(n.id)}>
+        <div className="nav-label">{t('navLabel')}</div>
+        {NAV_ITEMS.map((n) => (
+          <button
+            key={n.id}
+            className={`nav-btn ${page === n.id ? 'active' : ''}`}
+            onClick={() => onNavigate(n.id)}
+          >
             <span className="nav-icon">{n.icon}</span>
-            {n.label}
-            {n.id === 'dashboard' && !loading && articles.length > 0 &&
-              <span className="nav-badge blue">{articles.length}</span>}
-            {n.id === 'chat' && <span className="nav-badge green">News</span>}
+            {t(`nav.${n.id}`)}
+            {n.id === 'dashboard' && !loading && articles.length > 0 && (
+              <span className="nav-badge blue">{formatNumber(articles.length)}</span>
+            )}
+            {n.id === 'chat' && <span className="nav-badge green">{isNe ? 'एआई' : 'News'}</span>}
           </button>
         ))}
       </div>
 
       <div className="nav-group">
-        <div className="nav-label">Sources ({connectedFeeds}/{totalFeeds} live)</div>
-        {Object.entries(FEED_TYPES).map(([type, meta]) => {
-          const feeds = RSS_FEEDS.filter(f => f.type === type);
-          const live  = feeds.filter(f => feedStatus[f.id]?.ok).length;
+        <div className="nav-label">
+          {t('sourcesLabel')} ({formatNumber(connectedFeeds)}/{formatNumber(totalFeeds)} {t('liveWord')})
+        </div>
+        {Object.entries(activeFeedTypes).map(([type, meta]) => {
+          const feeds = RSS_FEEDS.filter((f) => f.type === type);
+          const live = feeds.filter((f) => feedStatus[f.id]?.ok).length;
           return (
             <div key={type} className="source-row">
               <span className="source-label">{meta.icon} {meta.label}</span>
-              <span className="source-badge" style={{ background:`${meta.color}15`, color:meta.color, border:`1px solid ${meta.color}30` }}>
-                {live}/{feeds.length}
+              <span className="source-badge" style={{ background: `${meta.color}15`, color: meta.color, border: `1px solid ${meta.color}30` }}>
+                {formatNumber(live)}/{formatNumber(feeds.length)}
               </span>
             </div>
           );
         })}
       </div>
 
-
-
       <div className="nav-group" style={{ paddingBottom: 0 }}>
-        <div className="nav-label">Seismic Monitor</div>
+        <div className="nav-label">{t('seismicMonitor')}</div>
         <EarthquakeWidget />
       </div>
 
       <div className="sidebar-footer">
         <div className="conn-status">
           <span className={`conn-dot ${isRefreshing ? 'refresh' : connStatus}`} />
-          {loading ? 'Fetching feeds…' :
-           isRefreshing ? 'Syncing live data…' :
-           `${connectedFeeds}/${totalFeeds} connected | ${articles.length} articles`}
+          {loading ? t('fetchingFeeds') :
+           isRefreshing ? t('syncingLive') :
+           t('connectedArticles', { conn: connectedFeeds, tot: totalFeeds, count: articles.length })}
         </div>
         {lastUpdated && (
           <div style={{ fontSize: '0.62rem', color: 'var(--text-4)', marginTop: 4 }}>
-            Updated: {lastUpdated.toLocaleTimeString()}
+            {t('updatedAt')} {formatTime(lastUpdated, { includeSeconds: true })}
           </div>
         )}
       </div>
@@ -315,83 +363,78 @@ export default function App() {
 
       {articles.length > 0 && <BreakingTicker articles={articles} />}
 
-      {/* ══════════════════════════════════════════════════════════
-          MOBILE DRAWER — always in DOM, z-index 3000
-          Shown via 'mobile-drawer-open' class, ≤768px only
-          ══════════════════════════════════════════════════════════ */}
       {mobileMenuOpen && (
         <div className="mobile-drawer-backdrop" onClick={closeMobileMenu} aria-hidden="true" />
       )}
-      <nav className={`mobile-drawer ${mobileMenuOpen ? 'mobile-drawer-open' : ''}`}
-        aria-label="Mobile navigation drawer">
-        <button className="mobile-drawer-close" onClick={closeMobileMenu} aria-label="Close menu">✕</button>
+      <nav
+        className={`mobile-drawer ${mobileMenuOpen ? 'mobile-drawer-open' : ''}`}
+        aria-label={isNe ? 'मोबाइल नेभिगेसन मेनु' : 'Mobile navigation drawer'}
+      >
+        <button className="mobile-drawer-close" onClick={closeMobileMenu} aria-label={t('close')}>✕</button>
         {SidebarContent({ onNavigate: navigate })}
       </nav>
 
-      {/* ══════════════════════════════════════════════════════════
-          MOBILE-ONLY PERSISTENT HEADER — always visible on ≤768px
-          Contains hamburger + app title + theme toggle + search
-          Hidden on desktop via CSS
-          ══════════════════════════════════════════════════════════ */}
-      <header className="mobile-topbar" aria-label="Mobile header">
-        <button className="hamburger-btn" onClick={openMobileMenu}
-          aria-label="Open navigation menu" aria-expanded={mobileMenuOpen}>
+      <header className="mobile-topbar" aria-label={isNe ? 'मोबाइल हेडर' : 'Mobile header'}>
+        <button
+          className="hamburger-btn"
+          onClick={openMobileMenu}
+          aria-label={isNe ? 'मेनु खोल्नुहोस्' : 'Open navigation menu'}
+          aria-expanded={mobileMenuOpen}
+        >
           <span className="hamburger-bar" />
           <span className="hamburger-bar" />
           <span className="hamburger-bar" />
         </button>
-        <span className="mobile-topbar-title">🇳🇵 Civic Intelligence</span>
-        <div style={{ marginLeft: 'auto', display: 'flex', gap: 4 }}>
-          <button className="topbar-icon-btn" onClick={() => setCmdOpen(true)} title="Search">🔍</button>
-          <button className="theme-toggle-btn" onClick={toggleTheme}>
+        <span className="mobile-topbar-title">🇳🇵 {t('brandShort')}</span>
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: 4, alignItems: 'center' }}>
+          {page !== 'editor' && <LanguageToggle compact />}
+          <button className="topbar-icon-btn" onClick={() => setCmdOpen(true)} title={isNe ? 'खोज्नुहोस्' : 'Search'}>🔍</button>
+          <button className="theme-toggle-btn" onClick={toggleTheme} aria-label={isNe ? 'थिम बदल्नुहोस्' : 'Toggle theme'}>
             {theme === 'dark' ? '☀️' : '🌙'}
           </button>
         </div>
       </header>
 
-      {/* ══════════════════════════════════════════════════════════
-          MOBILE-ONLY BOTTOM QUICK-NAV — always visible on ≤768px
-          Hidden on desktop via CSS
-          ══════════════════════════════════════════════════════════ */}
-      <nav className="mobile-nav" aria-label="Quick navigation">
+      <nav className="mobile-nav" aria-label={isNe ? 'द्रुत नेभिगेसन' : 'Quick navigation'}>
         <div className="mobile-nav-scroll">
-          {MOBILE_NAV.map((n) => (
-            <button key={n.id}
+          {MOBILE_NAV_ITEMS.map((n) => (
+            <button
+              key={n.id}
               className={`mobile-nav-btn ${page === n.id ? 'active' : ''}`}
-              onClick={() => navigate(n.id)}>
+              onClick={() => navigate(n.id)}
+            >
               <span className="mobile-nav-icon">{n.icon}</span>
-              <span className="mobile-nav-label">{n.label}</span>
+              <span className="mobile-nav-label">{t(`mobileNav.${n.id}`)}</span>
             </button>
           ))}
         </div>
       </nav>
 
-      {/* ══════════════════════════════════════════════════════════
-          PAGE CONTENT
-          ══════════════════════════════════════════════════════════ */}
       {page === 'front' ? (
         <div className="front-mobile-wrap fade-in">
           <FrontPage articles={articles} loading={loading} setPage={navigate} backendOnline={backendOnline} />
         </div>
       ) : (
         <div className={`shell fade-in${sidebarOpen ? '' : ' sidebar-collapsed'}`}>
-
-          {/* Desktop sidebar — hidden on mobile */}
           <aside className="sidebar">
             {SidebarContent({ onNavigate: navigate })}
           </aside>
 
-          {/* Desktop topbar */}
           <header className="topbar">
-            <button className="sidebar-toggle-btn desktop-only" onClick={toggleSidebar}
-              title={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
-              aria-label="Toggle sidebar">
+            <button
+              className="sidebar-toggle-btn desktop-only"
+              onClick={toggleSidebar}
+              title={sidebarOpen ? (isNe ? 'साइडबार लुकाउनुहोस्' : 'Collapse sidebar') : (isNe ? 'साइडबार देखाउनुहोस्' : 'Expand sidebar')}
+              aria-label={isNe ? 'साइडबार टगल' : 'Toggle sidebar'}
+            >
               {sidebarOpen ? '◀' : '▶'}
             </button>
 
-            {/* Hamburger in topbar (mobile fallback — mobile-topbar is hidden on inner pages by .main offset) */}
-            <button className="hamburger-btn mobile-only" onClick={openMobileMenu}
-              aria-label="Open navigation menu">
+            <button
+              className="hamburger-btn mobile-only"
+              onClick={openMobileMenu}
+              aria-label={isNe ? 'मेनु खोल्नुहोस्' : 'Open navigation menu'}
+            >
               <span className="hamburger-bar" />
               <span className="hamburger-bar" />
               <span className="hamburger-bar" />
@@ -399,46 +442,60 @@ export default function App() {
 
             <div className="topbar-search" onClick={() => setCmdOpen(true)} role="button" tabIndex={0} style={{ cursor: 'pointer' }}>
               <span className="ico">🔍</span>
-              <input placeholder="Search news, topics, sources… (⌘K)" readOnly style={{ cursor: 'pointer' }} />
-              <span className="cmd-kbd desktop-only">⌘K</span>
+              <input placeholder={t('searchPlaceholder')} readOnly style={{ cursor: 'pointer' }} />
+              <span className="cmd-kbd desktop-only">{isNe ? '⌘' : '⌘K'}</span>
             </div>
 
-            <div style={{ display:'flex', gap:6, alignItems:'center', flexShrink:0 }}>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexShrink: 0 }}>
               {!loading && [
-                { icon:'📰', count:mediaFeeds, color:'#1a6aff', label:'Media' },
-                { icon:'🏛️', count:govFeeds,   color:'#DC143C', label:'Govt'  },
-                { icon:'🌐', count:intlFeeds,  color:'#7c3aed', label:'Intl'  },
-              ].map((t, i) => (
-                <div key={i} className="topbar-pill"
-                  style={{ background:`${t.color}0f`, color:t.color, border:`1px solid ${t.color}25` }}>
-                  {t.icon} {t.count} {t.label}
+                { icon: '📰', count: mediaFeeds, color: '#1a6aff', label: isNe ? 'मिडिया' : 'Media' },
+                { icon: '🏛️', count: govFeeds, color: '#DC143C', label: isNe ? 'सरकारी' : 'Govt' },
+                { icon: '🌐', count: intlFeeds, color: '#7c3aed', label: isNe ? 'अन्तर्राष्ट्रिय' : 'Intl' },
+              ].map((pill, i) => (
+                <div
+                  key={i}
+                  className="topbar-pill"
+                  style={{ background: `${pill.color}0f`, color: pill.color, border: `1px solid ${pill.color}25` }}
+                >
+                  {pill.icon} {formatNumber(pill.count)} {pill.label}
                 </div>
               ))}
             </div>
 
             <div className={`live-pill ${wsConnected ? 'ws-live' : ''}`}>
               <span className="dot" />
-              {loading ? `${pct}%` : wsConnected ? 'WS LIVE' : 'LIVE'}
+              {loading
+                ? `${formatNumber(pct)}%`
+                : wsConnected
+                  ? (isNe ? 'प्रत्यक्ष वेब' : 'WS LIVE')
+                  : t('liveBadge')}
             </div>
 
-            <button className="topbar-icon-btn" title="Refresh" onClick={refetch}>🔄</button>
+            {page !== 'editor' && <LanguageToggle compact />}
+
+            <button className="topbar-icon-btn" title={t('refresh')} onClick={refetch}>🔄</button>
             <button
               className="topbar-icon-btn"
-              title="Disaster Alerts"
-              aria-label="Open disaster alerts on map"
+              title={isNe ? 'विपद् सतर्कता' : 'Disaster Alerts'}
+              aria-label={isNe ? 'नक्सामा विपद् सतर्कता हेर्नुहोस्' : 'Open disaster alerts on map'}
               onClick={() => navigate('map')}
             >
               🔔
-              {!loading && articles.filter(a => a.category === 'disaster').length > 0 &&
-                <span className="badge-dot" />}
+              {!loading && articles.filter((a) => a.category === 'disaster').length > 0 && (
+                <span className="badge-dot" />
+              )}
             </button>
-            <button className="theme-toggle-btn desktop-only" onClick={toggleTheme} aria-label="Toggle theme">
+            <button
+              className="theme-toggle-btn desktop-only"
+              onClick={toggleTheme}
+              aria-label={isNe ? 'थिम बदल्नुहोस्' : 'Toggle theme'}
+            >
               {theme === 'dark' ? '☀️' : '🌙'}
             </button>
             <button
               className="topbar-icon-btn"
-              title="Go to Front Page"
-              aria-label="Go to Front Page"
+              title={isNe ? 'मुख्य पृष्ठमा जानुहोस्' : 'Go to Front Page'}
+              aria-label={isNe ? 'मुख्य पृष्ठमा जानुहोस्' : 'Go to Front Page'}
               onClick={() => navigate('front')}
             >
               🇳🇵
@@ -459,4 +516,3 @@ export default function App() {
     </>
   );
 }
-

@@ -1,4 +1,6 @@
 import React from 'react';
+import { useLanguage } from './context/LanguageContext.jsx';
+import { localizeSourceName } from './i18n/translator.js';
 
 // ── Skeleton Shimmer Card (mimics ImageCard shape) ────────────
 export function SkeletonCard() {
@@ -42,25 +44,37 @@ export function SkeletonFeedItem() {
 
 // ── New Article Toast (shown on WebSocket push) ───────────────
 export function NewArticleToast({ toast, onDismiss }) {
+  const { effectiveLang, isNe, formatNumber, t } = useLanguage();
   if (!toast) return null;
+  const srcName = localizeSourceName(toast.source, effectiveLang);
   return (
     <div className="new-article-toast" onClick={onDismiss}>
       <div className="toast-icon">📡</div>
       <div className="toast-text">
-        <strong>{toast.count} new article{toast.count > 1 ? 's' : ''}</strong>
-        <span>from {toast.source}</span>
+        <strong>
+          {isNe
+            ? `${formatNumber(toast.count)} नयाँ समाचार`
+            : `${toast.count} new article${toast.count > 1 ? 's' : ''}`}
+        </strong>
+        <span>{isNe ? `${srcName} बाट` : `from ${srcName}`}</span>
       </div>
-      <div className="toast-badge">LIVE</div>
+      <div className="toast-badge">{t('liveBadge')}</div>
     </div>
   );
 }
 
 // ── Backend Status Indicator ───────────────────────────────────
 export function BackendStatus({ online, wsConnected }) {
+  const { isNe, t } = useLanguage();
   return (
-    <div className="backend-status-pill" title={online ? 'Connected to NCIG backend server' : 'Using client-side RSS fallback'}>
+    <div
+      className="backend-status-pill"
+      title={online
+        ? (isNe ? 'एनसीआईजी ब्याकएन्ड सर्भरसँग जडित' : 'Connected to NCIG backend server')
+        : (isNe ? 'क्लाइन्ट-साइड आरएसएस मोड सक्रिय' : 'Using client-side RSS fallback')}
+    >
       <span className={`conn-dot ${online ? (wsConnected ? 'ok' : 'refresh') : 'error'}`} />
-      <span>{online ? (wsConnected ? 'WebSocket Live' : 'Backend REST') : 'RSS Proxy'}</span>
+      <span>{online ? (wsConnected ? t('backendWsLive') : t('backendRest')) : t('backendRss')}</span>
     </div>
   );
 }

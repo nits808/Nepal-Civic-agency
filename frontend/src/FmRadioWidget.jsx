@@ -1,5 +1,9 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { NEPAL_FM_STATIONS } from './config/radioStations.js';
+import { useLanguage } from './context/LanguageContext.jsx';
+import { RADIO_LABELS_NE } from './i18n/dictionaries.js';
+import { toDevanagariDigits } from './i18n/formatters.js';
+import { ensurePureNepaliText } from './i18n/translator.js';
 
 const STORAGE_KEY = 'ncig_radio_prefs_v1';
 const CONNECT_TIMEOUT_MS = 8000;
@@ -42,19 +46,55 @@ function detachAudio(audio) {
   audio.load();
 }
 
-function classifyMediaError(audio) {
+function classifyMediaErrorCode(audio) {
   const code = audio?.error?.code;
-  if (code === 2) return 'Network error — stream unreachable';
-  if (code === 3) return 'Audio decode error';
-  if (code === 4) return 'Stream offline or unsupported format';
-  return 'Stream offline';
+  if (code === 2) return 'network';
+  if (code === 3) return 'decode';
+  if (code === 4) return 'offline';
+  return 'offline';
 }
 
 function getStationById(id) {
   return NEPAL_FM_STATIONS.find((s) => s.id === id) || NEPAL_FM_STATIONS[0];
 }
 
+function localizeStation(station, isNe) {
+  if (!isNe) return station;
+  return {
+    ...station,
+    name: RADIO_LABELS_NE.stations[station.id] || ensurePureNepaliText(station.name),
+    freq: RADIO_LABELS_NE.freq[station.freq] || toDevanagariDigits(ensurePureNepaliText(station.freq)),
+    region: RADIO_LABELS_NE.regions[station.region] || ensurePureNepaliText(station.region),
+  };
+}
+
+function localizeStreamLabel(label, isNe) {
+  if (!isNe || !label) return label;
+  return RADIO_LABELS_NE.streams[label] || ensurePureNepaliText(label);
+}
+
+function localizeErrorKey(errKey, isNe) {
+  if (!errKey) return isNe ? 'प्रसारण अफलाइन छ' : 'Stream offline';
+  const map = isNe ? {
+    network: 'नेटवर्क त्रुटि — प्रसारण सम्पर्कविहीन छ',
+    decode: 'अडियो डिकोड त्रुटि',
+    offline: 'प्रसारण अफलाइन वा असमर्थित ढाँचा',
+    timeout: 'जडान समय समाप्त भयो',
+    disconnected: 'प्रसारण विच्छेद भयो',
+    blocked: 'प्लेब्याक रोकियो — प्ले थिच्नुहोस्',
+  } : {
+    network: 'Network error — stream unreachable',
+    decode: 'Audio decode error',
+    offline: 'Stream offline or unsupported format',
+    timeout: 'Connection timed out',
+    disconnected: 'Stream disconnected',
+    blocked: 'Playback blocked — click Play',
+  };
+  return map[errKey] || (isNe ? ensurePureNepaliText(errKey) : errKey);
+}
+
 export default function FmRadioWidget() {
+  const { isNe, formatNumber, t } = useLanguage();
   const initialPrefs = useRef(null);
   if (initialPrefs.current === null) {
     initialPrefs.current = readPrefs() || {
@@ -66,9 +106,9 @@ export default function FmRadioWidget() {
 
   const [isOpen, setIsOpen] = useState(false);
   const [stationId, setStationId] = useState(initialPrefs.current.stationId);
-  const [status, setStatus] = useState('idle'); // idle | connecting | playing | retrying | error
+  const [status, setStatus] = useState('idle');
   const [activeStreamIdx, setActiveStreamIdx] = useState(0);
-  const [errorMsg, setErrorMsg] = useState(null);
+  const [errorKey, setErrorKey] = useState(null);
   const [volume, setVolume] = useState(initialPrefs.current.volume);
   const [muted, setMuted] = useState(initialPrefs.current.muted);
   const [showList, setShowList] = useState(false);
@@ -90,6 +130,8 @@ export default function FmRadioWidget() {
   activeStationRef.current = activeStation;
   stationStatusesRef.current = stationStatuses;
 
+  const displayStation = localizeStation(activeStation, isNe);
+
   const clearTimers = useCallback(() => {
     if (connectTimerRef.current) { clearTimeout(connectTimerRef.current); connectTimerRef.current = null; }
     if (retryTimerRef.current)   { clearTimeout(retryTimerRef.current);   retryTimerRef.current = null; }
@@ -102,13 +144,13 @@ export default function FmRadioWidget() {
     clearTimers();
     detachAudio(audioRef.current);
     setStatus(nextStatus);
-    if (nextStatus !== 'error') setErrorMsg(null);
+    if (nextStatus !== 'error') setErrorKey(null);
   }, [clearTimers]);
 
   const startStreamRef = useRef(null);
   const handleFailureRef = useRef(null);
 
-  const handleFailure = useCallback((message, fromAttempt) => {
+  const handleFailure = useCallback((messageKey, fromAttempt) => {
     if (fromAttempt !== attemptRef.current || !wantPlayRef.current) return;
     clearTimers();
 
@@ -124,7 +166,7 @@ export default function FmRadioWidget() {
       const delay = BACKOFF_BASE_MS * (2 ** retryCountRef.current);
       retryCountRef.current += 1;
       setStatus('retrying');
-      setErrorMsg(null);
+      setErrorKey(null);
       detachAudio(audioRef.current);
       const scheduledAttempt = attemptRef.current;
       retryTimerRef.current = setTimeout(() => {
@@ -138,7 +180,7 @@ export default function FmRadioWidget() {
     attemptRef.current += 1;
     detachAudio(audioRef.current);
     setStatus('error');
-    setErrorMsg(message || 'Stream offline');
+    setErrorKey(messageKey || 'offline');
   }, [clearTimers]);
 
   handleFailureRef.current = handleFailure;
@@ -158,7 +200,7 @@ export default function FmRadioWidget() {
 
     clearTimers();
     setActiveStreamIdx(safeIdx);
-    setErrorMsg(null);
+    setErrorKey(null);
     setStatus(isRetry ? 'retrying' : 'connecting');
 
     audio.pause();
@@ -166,7 +208,7 @@ export default function FmRadioWidget() {
     audio.load();
 
     connectTimerRef.current = setTimeout(() => {
-      handleFailureRef.current('Connection timed out', myAttempt);
+      handleFailureRef.current('timeout', myAttempt);
     }, CONNECT_TIMEOUT_MS);
 
     const playPromise = audio.play();
@@ -180,10 +222,10 @@ export default function FmRadioWidget() {
           clearTimers();
           detachAudio(audio);
           setStatus('error');
-          setErrorMsg('Playback blocked — click Play');
+          setErrorKey('blocked');
           return;
         }
-        handleFailureRef.current('Stream offline', myAttempt);
+        handleFailureRef.current('offline', myAttempt);
       });
     }
   }, [clearTimers]);
@@ -198,7 +240,6 @@ export default function FmRadioWidget() {
     return 0;
   }, []);
 
-  // Attach native <audio> listeners once (reads refs to avoid stale closures)
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -211,7 +252,7 @@ export default function FmRadioWidget() {
       clearTimers();
       retryCountRef.current = 0;
       setStatus('playing');
-      setErrorMsg(null);
+      setErrorKey(null);
     };
 
     const onWaiting = () => {
@@ -220,7 +261,7 @@ export default function FmRadioWidget() {
       if (!stallTimerRef.current && !connectTimerRef.current) {
         const myAttempt = attemptRef.current;
         stallTimerRef.current = setTimeout(() => {
-          handleFailureRef.current('Connection timed out', myAttempt);
+          handleFailureRef.current('timeout', myAttempt);
         }, STALL_TIMEOUT_MS);
       }
     };
@@ -229,18 +270,18 @@ export default function FmRadioWidget() {
       if (!wantPlayRef.current || stallTimerRef.current || connectTimerRef.current) return;
       const myAttempt = attemptRef.current;
       stallTimerRef.current = setTimeout(() => {
-        handleFailureRef.current('Connection timed out', myAttempt);
+        handleFailureRef.current('timeout', myAttempt);
       }, STALL_TIMEOUT_MS);
     };
 
     const onEnded = () => {
       if (!wantPlayRef.current) return;
-      handleFailureRef.current('Stream disconnected', attemptRef.current);
+      handleFailureRef.current('disconnected', attemptRef.current);
     };
 
     const onError = () => {
       if (!wantPlayRef.current) return;
-      handleFailureRef.current(classifyMediaError(audio), attemptRef.current);
+      handleFailureRef.current(classifyMediaErrorCode(audio), attemptRef.current);
     };
 
     const onRecovered = () => {
@@ -255,7 +296,7 @@ export default function FmRadioWidget() {
       }
       retryCountRef.current = 0;
       setStatus((prev) => (prev === 'playing' ? prev : 'playing'));
-      setErrorMsg(null);
+      setErrorKey(null);
     };
 
     audio.addEventListener('playing', onPlaying);
@@ -283,7 +324,6 @@ export default function FmRadioWidget() {
     };
   }, [clearTimers]);
 
-  // Sync volume & mute to audio element and persist prefs
   useEffect(() => {
     const audio = audioRef.current;
     if (audio) {
@@ -293,7 +333,6 @@ export default function FmRadioWidget() {
     writePrefs({ stationId, volume, muted });
   }, [stationId, volume, muted]);
 
-  // Fetch cached server-side live status only when panel opens (5 min cooldown)
   useEffect(() => {
     if (!isOpen) return;
     if (Date.now() - lastStatusFetchRef.current < STATUS_COOLDOWN_MS) return;
@@ -309,14 +348,12 @@ export default function FmRadioWidget() {
         }
       })
       .catch(() => {
-        // Silently ignore when endpoint is unavailable; player falls back directly
         lastStatusFetchRef.current = 0;
       });
 
     return () => ctrl.abort();
   }, [isOpen]);
 
-  // Close panel on Escape while open
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e) => {
@@ -342,7 +379,7 @@ export default function FmRadioWidget() {
     const shouldPlay = autoStart || wantPlayRef.current;
     setStationId(next.id);
     setActiveStreamIdx(0);
-    setErrorMsg(null);
+    setErrorKey(null);
     setShowList(false);
 
     if (shouldPlay) {
@@ -358,14 +395,13 @@ export default function FmRadioWidget() {
     selectStation(NEPAL_FM_STATIONS[nextIdx].id);
   }, [selectStation]);
 
-  // Lock-screen / media-key controls (progressive enhancement)
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
-        title: activeStation.name,
-        artist: `${activeStation.freq} · ${activeStation.region}`,
-        album: 'Live Nepal FM',
+        title: displayStation.name,
+        artist: `${displayStation.freq} · ${displayStation.region}`,
+        album: t('liveFmTitle'),
       });
       navigator.mediaSession.setActionHandler('play', () => startStream(activeStationRef.current, getPreferredStreamIndex(activeStationRef.current)));
       navigator.mediaSession.setActionHandler('pause', () => stopPlayback('idle'));
@@ -374,7 +410,7 @@ export default function FmRadioWidget() {
     } catch {
       // Browser may reject unsupported media session handlers
     }
-  }, [activeStation, startStream, stopPlayback, stepStation, getPreferredStreamIndex]);
+  }, [displayStation, t, startStream, stopPlayback, stepStation, getPreferredStreamIndex]);
 
   const isActive = status === 'playing' || status === 'connecting' || status === 'retrying';
   const isBusy = status === 'connecting' || status === 'retrying';
@@ -389,9 +425,9 @@ export default function FmRadioWidget() {
           type="button"
           className="fm-bubble-btn"
           onClick={() => setIsOpen(true)}
-          aria-label={`Open Live Nepal FM player (${activeStation.name})`}
+          aria-label={isNe ? `प्रत्यक्ष नेपाल एफएम खोल्नुहोस् (${displayStation.name})` : `Open Live Nepal FM player (${displayStation.name})`}
           aria-expanded="false"
-          title={`${activeStation.name} (${activeStation.freq})`}
+          title={`${displayStation.name} (${displayStation.freq})`}
         >
           <span className="fm-icon" aria-hidden="true">📻</span>
           {isActive && <span className="fm-live-ring" style={{ borderColor: activeStation.color }} />}
@@ -399,29 +435,29 @@ export default function FmRadioWidget() {
       )}
 
       {isOpen && (
-        <div className="fm-panel" role="region" aria-label="Live Nepal FM Radio Player">
+        <div className="fm-panel" role="region" aria-label={t('liveFmTitle')}>
           <div className="fm-header" style={{ borderBottom: `2px solid ${activeStation.color}` }}>
             <div className="fm-header-title">
               <span aria-hidden="true" style={{ fontSize: '1.15rem' }}>📻</span>
-              <span>Live Nepal FM</span>
+              <span>{t('liveFmTitle')}</span>
             </div>
             <div className="fm-header-actions">
               <button
                 type="button"
                 className={`fm-list-toggle ${showList ? 'active' : ''}`}
                 onClick={() => setShowList((v) => !v)}
-                aria-label={showList ? 'Hide station list' : 'Show station list'}
+                aria-label={showList ? (isNe ? 'स्टेशन सूची लुकाउनुहोस्' : 'Hide station list') : (isNe ? 'स्टेशन सूची देखाउनुहोस्' : 'Show station list')}
                 aria-expanded={showList}
-                title="Stations"
+                title={t('stations')}
               >
-                {showList ? 'Player' : `Stations (${NEPAL_FM_STATIONS.length})`}
+                {showList ? t('player') : `${t('stations')} (${formatNumber(NEPAL_FM_STATIONS.length)})`}
               </button>
               <button
                 type="button"
                 className="fm-close-btn"
                 onClick={() => { setIsOpen(false); setShowList(false); }}
-                aria-label="Minimize radio player"
-                title="Minimize"
+                aria-label={isNe ? 'रेडियो प्लेयर सानो पार्नुहोस्' : 'Minimize radio player'}
+                title={isNe ? 'सानो पार्नुहोस्' : 'Minimize'}
               >
                 ✕
               </button>
@@ -429,8 +465,9 @@ export default function FmRadioWidget() {
           </div>
 
           {showList ? (
-            <div className="fm-station-list" role="listbox" aria-label="FM stations">
+            <div className="fm-station-list" role="listbox" aria-label={t('stations')}>
               {NEPAL_FM_STATIONS.map((s) => {
+                const ds = localizeStation(s, isNe);
                 const selected = s.id === activeStation.id;
                 const info = stationStatuses[s.id];
                 const dotClass = info ? (info.ok ? 'online' : 'offline') : 'unknown';
@@ -446,15 +483,17 @@ export default function FmRadioWidget() {
                   >
                     <span
                       className={`fm-avail-dot ${dotClass}`}
-                      title={info ? (info.ok ? 'Stream online' : 'Stream currently unreachable') : 'Status unchecked'}
+                      title={info
+                        ? (info.ok ? (isNe ? 'प्रसारण अनलाइन छ' : 'Stream online') : (isNe ? 'प्रसारण हाल अनुपलब्ध छ' : 'Stream currently unreachable'))
+                        : (isNe ? 'स्थिति जाँच गरिएको छैन' : 'Status unchecked')}
                       aria-hidden="true"
                     />
                     <span className="fm-station-item-main">
-                      <span className="fm-station-item-name">{s.name}</span>
-                      <span className="fm-station-item-sub">{s.freq} · {s.region}</span>
+                      <span className="fm-station-item-name">{ds.name}</span>
+                      <span className="fm-station-item-sub">{ds.freq} · {ds.region}</span>
                     </span>
                     {selected && status === 'playing' && (
-                      <span className="fm-playing-pill" style={{ color: s.color }}>Live</span>
+                      <span className="fm-playing-pill" style={{ color: s.color }}>{t('liveBadge')}</span>
                     )}
                   </button>
                 );
@@ -463,28 +502,28 @@ export default function FmRadioWidget() {
           ) : (
             <div className="fm-body">
               <div className="fm-station-info">
-                <div className="fm-freq" style={{ color: activeStation.color }}>{activeStation.freq}</div>
-                <div className="fm-name">{activeStation.name}</div>
+                <div className="fm-freq" style={{ color: activeStation.color }}>{displayStation.freq}</div>
+                <div className="fm-name">{displayStation.name}</div>
                 <div className="fm-meta">
-                  {activeStation.region}
-                  {displayBitrate ? ` · ${displayBitrate} kbps` : ''}
-                  {status === 'playing' && activeStream?.label ? ` · ${activeStream.label}` : ''}
+                  {displayStation.region}
+                  {displayBitrate ? ` · ${formatNumber(displayBitrate)} ${isNe ? 'केबीपीएस' : 'kbps'}` : ''}
+                  {status === 'playing' && activeStream?.label ? ` · ${localizeStreamLabel(activeStream.label, isNe)}` : ''}
                 </div>
 
                 <div aria-live="polite">
                   {status === 'error' ? (
-                    <div className="fm-status error">{errorMsg || 'Stream offline'}</div>
+                    <div className="fm-status error">{localizeErrorKey(errorKey, isNe)}</div>
                   ) : isBusy ? (
                     <div className="fm-status loading">
-                      {status === 'retrying' ? 'Reconnecting…' : 'Connecting…'}
+                      {status === 'retrying' ? t('reconnecting') : t('connecting')}
                     </div>
                   ) : status === 'playing' ? (
                     <div className="fm-status playing" style={{ color: activeStation.color }}>
                       <span className="live-dot" style={{ background: activeStation.color }} />
-                      Live Air
+                      {t('liveAir')}
                     </div>
                   ) : (
-                    <div className="fm-status paused">Paused</div>
+                    <div className="fm-status paused">{t('paused')}</div>
                   )}
                 </div>
 
@@ -495,7 +534,7 @@ export default function FmRadioWidget() {
                       className="fm-retry-btn"
                       onClick={() => startStream(activeStation, getPreferredStreamIndex(activeStation))}
                     >
-                      Retry
+                      {t('retry')}
                     </button>
                     {activeStation.officialUrl && (
                       <a
@@ -504,7 +543,7 @@ export default function FmRadioWidget() {
                         target="_blank"
                         rel="noopener noreferrer"
                       >
-                        Official live page ↗
+                        {t('officialLivePage')}
                       </a>
                     )}
                   </div>
@@ -516,8 +555,8 @@ export default function FmRadioWidget() {
                   type="button"
                   className="fm-ctrl-btn"
                   onClick={() => stepStation(-1)}
-                  aria-label="Previous station"
-                  title="Previous station"
+                  aria-label={isNe ? 'अघिल्लो स्टेशन' : 'Previous station'}
+                  title={isNe ? 'अघिल्लो स्टेशन' : 'Previous station'}
                 >
                   ⏮
                 </button>
@@ -525,7 +564,7 @@ export default function FmRadioWidget() {
                   type="button"
                   className={`fm-play-btn ${isActive ? 'playing' : ''}`}
                   onClick={togglePlay}
-                  aria-label={isActive ? 'Pause radio' : 'Play radio'}
+                  aria-label={isActive ? (isNe ? 'रेडियो रोक्नुहोस्' : 'Pause radio') : (isNe ? 'रेडियो बजाउनुहोस्' : 'Play radio')}
                   aria-pressed={isActive}
                   style={isActive ? { background: activeStation.color, color: '#fff' } : undefined}
                 >
@@ -535,8 +574,8 @@ export default function FmRadioWidget() {
                   type="button"
                   className="fm-ctrl-btn"
                   onClick={() => stepStation(1)}
-                  aria-label="Next station"
-                  title="Next station"
+                  aria-label={isNe ? 'अर्को स्टेशन' : 'Next station'}
+                  title={isNe ? 'अर्को स्टेशन' : 'Next station'}
                 >
                   ⏭
                 </button>
@@ -547,9 +586,9 @@ export default function FmRadioWidget() {
                   type="button"
                   className="fm-mute-btn"
                   onClick={() => setMuted((m) => !m)}
-                  aria-label={muted || volume === 0 ? 'Unmute audio' : 'Mute audio'}
+                  aria-label={muted || volume === 0 ? (isNe ? 'आवाज खोल्नुहोस्' : 'Unmute audio') : (isNe ? 'मौन गर्नुहोस्' : 'Mute audio')}
                   aria-pressed={muted}
-                  title={muted ? 'Unmute' : 'Mute'}
+                  title={muted ? (isNe ? 'आवाज खोल्नुहोस्' : 'Unmute') : (isNe ? 'मौन गर्नुहोस्' : 'Mute')}
                 >
                   {muted || volume === 0 ? '🔇' : volume < 0.5 ? '🔉' : '🔊'}
                 </button>
@@ -559,7 +598,7 @@ export default function FmRadioWidget() {
                   max="1"
                   step="0.05"
                   value={muted ? 0 : volume}
-                  aria-label="Volume"
+                  aria-label={isNe ? 'आवाज स्तर' : 'Volume'}
                   onChange={(e) => {
                     const next = parseFloat(e.target.value);
                     setVolume(next);
@@ -571,7 +610,7 @@ export default function FmRadioWidget() {
               {activeStation.officialUrl && status !== 'error' && (
                 <div className="fm-footer-link">
                   <a href={activeStation.officialUrl} target="_blank" rel="noopener noreferrer">
-                    Official site ↗
+                    {t('officialSite')}
                   </a>
                 </div>
               )}
@@ -580,7 +619,6 @@ export default function FmRadioWidget() {
         </div>
       )}
 
-      {/* Hidden Native Audio Element — never populated until user presses Play */}
       <audio ref={audioRef} preload="none" />
     </div>
   );

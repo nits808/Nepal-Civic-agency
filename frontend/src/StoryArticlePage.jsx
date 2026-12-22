@@ -2,6 +2,8 @@ import React, { useMemo, useEffect, useState } from 'react';
 import { CAT_COLORS, FALLBACK_IMAGES } from './data.js';
 import { buildOriginalStoryArticle } from './utils/storySynthesisEngine.js';
 import { useEditorAuth } from './context/EditorAuthContext.jsx';
+import { useLanguage } from './context/LanguageContext.jsx';
+import { localizeArticle as locArticleHelper } from './i18n/translator.js';
 
 const SNAPSHOT_KEY = 'ncig_story_snapshots_v1';
 
@@ -12,22 +14,22 @@ function readHashId() {
   return new URLSearchParams(query).get('id') || '';
 }
 
-function saveSnapshot(story) {
+function saveSnapshot(story, rawAnchor) {
   if (!story?.id) return;
   try {
     const raw = localStorage.getItem(SNAPSHOT_KEY);
     const map = raw ? JSON.parse(raw) : {};
     map[story.id] = {
       id: story.id,
-      title: story.headline,
-      description: story.deck,
+      title: rawAnchor?.title || story.headline,
+      description: rawAnchor?.description || story.deck,
       category: story.category,
-      province: story.province,
-      district: story.district,
-      source: story.sources[0] || 'Nepal Civic Intelligence',
+      province: rawAnchor?.province || story.province,
+      district: rawAnchor?.district || story.district,
+      source: rawAnchor?.source || story.sources[0] || 'Nepal Civic Intelligence',
       imageUrl: story.leadImageUrl,
-      date: new Date().toISOString(),
-      timeAgo: story.timeAgo,
+      date: rawAnchor?.date || new Date().toISOString(),
+      timeAgo: rawAnchor?.timeAgo || story.timeAgo,
     };
     const keys = Object.keys(map);
     if (keys.length > 40) {
@@ -62,6 +64,7 @@ function safeExternalUrl(url) {
 
 export function StoryArticlePage({ articles = [], loading, setPage }) {
   const { isEditor } = useEditorAuth();
+  const { effectiveLang, isNe, formatNumber, translationCache, enqueueTranslations, t } = useLanguage();
   const [storyId, setStoryId] = useState(readHashId);
   const [copiedLink, setCopiedLink] = useState(false);
 
@@ -74,16 +77,35 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  const fallbackArticle = useMemo(() => readSnapshot(storyId), [storyId]);
+  const fallbackArticle = useMemo(() => {
+    const snap = readSnapshot(storyId);
+    if (!snap) return null;
+    return isNe ? locArticleHelper(snap, 'ne', translationCache) : snap;
+  }, [storyId, isNe, translationCache]);
 
-  const story = useMemo(
-    () => buildOriginalStoryArticle(storyId, articles, { fallbackArticle }),
-    [storyId, articles, fallbackArticle]
+  const rawAnchor = useMemo(
+    () => articles.find((a) => String(a.id) === String(storyId)) || null,
+    [articles, storyId]
   );
 
   useEffect(() => {
-    if (story) saveSnapshot(story);
-  }, [story]);
+    if (isNe && rawAnchor) {
+      enqueueTranslations([rawAnchor], { prioritize: true });
+    }
+  }, [isNe, rawAnchor, enqueueTranslations]);
+
+  const story = useMemo(
+    () => buildOriginalStoryArticle(storyId, articles, {
+      fallbackArticle,
+      lang: effectiveLang,
+      translationCache,
+    }),
+    [storyId, articles, fallbackArticle, effectiveLang, translationCache]
+  );
+
+  useEffect(() => {
+    if (story) saveSnapshot(story, rawAnchor);
+  }, [story, rawAnchor]);
 
   const fallbackImg = FALLBACK_IMAGES[story?.category] || '/images/default-fallback.svg';
   const [heroSrc, setHeroSrc] = useState(fallbackImg);
@@ -95,13 +117,17 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
 
   const openStory = (id) => {
     if (!id) return;
-    window.history.replaceState(null, '', `#/story?id=${encodeURIComponent(id)}`);
+    window.history.replaceState(
+      null,
+      '',
+      `#/story?id=${encodeURIComponent(id)}&lang=${encodeURIComponent(effectiveLang)}`
+    );
     setStoryId(id);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const openDailyBrief = () => {
-    window.history.replaceState(null, '', `#/analytics?tab=newsroom&lang=${story?.lang || 'en'}`);
+    window.history.replaceState(null, '', `#/analytics?tab=newsroom&lang=${encodeURIComponent(effectiveLang)}`);
     setPage('analytics');
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
@@ -135,16 +161,20 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
       <div className="page">
         <div className="card" style={{ maxWidth: 680, margin: '40px auto', padding: 36, textAlign: 'center' }}>
           <div style={{ fontSize: '2.2rem', marginBottom: 10 }}>📰</div>
-          <h2 style={{ margin: '0 0 8px' }}>Story Not Available in Current Live Window</h2>
+          <h2 style={{ margin: '0 0 8px' }}>
+            {isNe ? 'यो समाचार हालको प्रत्यक्ष सत्रमा उपलब्ध छैन' : 'Story Not Available in Current Live Window'}
+          </h2>
           <p style={{ color: 'var(--text-3)', marginBottom: 18 }}>
-            This older story may have rotated out of the live feed. Read today&apos;s Daily Civic Briefing or browse the latest news stream.
+            {isNe
+              ? 'यो पुरानो समाचार प्रत्यक्ष फिडबाट हटिसकेको हुनसक्छ। आजको दैनिक नागरिक संक्षेप पढ्नुहोस् वा मुख्य समाचार फिडमा फर्कनुहोस्।'
+              : 'This older story may have rotated out of the live feed. Read today’s Daily Civic Briefing or browse the latest news stream.'}
           </p>
           <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
             <button type="button" className="btn btn-primary" onClick={openDailyBrief}>
-              Read Today&apos;s Briefing →
+              {isNe ? 'दैनिक संक्षेप पढ्नुहोस् →' : "Read Today's Briefing →"}
             </button>
             <button type="button" className="btn" onClick={() => setPage('front')}>
-              ← Back to News Feed
+              {isNe ? '← मुख्य समाचारमा फर्कनुहोस्' : '← Back to News Feed'}
             </button>
           </div>
         </div>
@@ -152,16 +182,13 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
     );
   }
 
-  const isNe = story.lang === 'ne';
   const catColor = CAT_COLORS[story.category] || '#DC143C';
 
   return (
     <div className={`page st-page ${isNe ? 'lang-ne' : 'lang-en'}`}>
       <div className="st-layout">
-        {/* MAIN ARTICLE COLUMN — Kathmandu Post / Online Khabar Style */}
         <article className="st-article">
-          {/* Breadcrumb */}
-          <nav className="st-breadcrumb no-print" aria-label="Breadcrumb">
+          <nav className="st-breadcrumb no-print" aria-label={isNe ? 'ब्रेडक्रम्ब' : 'Breadcrumb'}>
             <button type="button" onClick={() => setPage('front')}>
               ← {isNe ? 'होम फिड' : 'News Feed'}
             </button>
@@ -171,7 +198,6 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
             <span>{story.province}</span>
           </nav>
 
-          {/* Headline Block */}
           <header className="st-header">
             <div className="st-kicker-row">
               <span className="st-cat-badge" style={{ background: `${catColor}18`, color: catColor, borderColor: `${catColor}44` }}>
@@ -179,7 +205,7 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
               </span>
               <span className="st-verified-pill">
                 ● {story.sourceCount > 1
-                  ? (isNe ? `${story.sourceCount} स्रोतबाट क्रस-चेक` : `Synthesized from ${story.sourceCount} Verified Outlets`)
+                  ? (isNe ? `${formatNumber(story.sourceCount)} स्रोतबाट क्रस-चेक` : `Synthesized from ${story.sourceCount} Verified Outlets`)
                   : (isNe ? 'प्रमाणित स्रोत संक्षेप' : 'Verified Source Report')}
               </span>
             </div>
@@ -189,13 +215,13 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
 
             <div className="st-byline-bar">
               <div className="st-byline-left">
-                <div className="st-byline-avatar" aria-hidden="true">NC</div>
+                <div className="st-byline-avatar" aria-hidden="true">{isNe ? 'नासू' : 'NC'}</div>
                 <div>
                   <div className="st-byline-name">{story.byline}</div>
                   <div className="st-byline-meta">
                     <span>{story.updatedAt || story.timeAgo}</span>
                     <span>·</span>
-                    <span>{story.readMinutes} {isNe ? 'मिनेट पठन' : 'min read'}</span>
+                    <span>{formatNumber(story.readMinutes)} {isNe ? 'मिनेट पठन' : 'min read'}</span>
                     <span>·</span>
                     <span>{story.province}</span>
                   </div>
@@ -204,10 +230,10 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
 
               <div className="st-action-strip no-print">
                 <button type="button" className="btn" onClick={handleCopyLink}>
-                  {copiedLink ? '✓ Copied' : '🔗 Copy Link'}
+                  {copiedLink ? `✓ ${t('copied')}` : `🔗 ${t('copyLink')}`}
                 </button>
                 <button type="button" className="btn" onClick={() => window.print()}>
-                  🖨 Print
+                  🖨 {isNe ? 'प्रिन्ट' : 'Print'}
                 </button>
                 {isEditor && (
                   <button
@@ -218,14 +244,13 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
                       setPage('editor');
                     }}
                   >
-                    ✏️ Open in Studio
+                    ✏️ {isNe ? 'स्टुडियोमा खोल्नुहोस्' : 'Open in Studio'}
                   </button>
                 )}
               </div>
             </div>
           </header>
 
-          {/* Lead Photojournalism Hero */}
           <figure className="st-hero-figure">
             <img
               src={heroSrc}
@@ -241,7 +266,6 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
             </figcaption>
           </figure>
 
-          {/* Key Takeaways Box */}
           {story.keyTakeaways.length > 0 && (
             <aside className="st-takeaways">
               <h2>{isNe ? 'मुख्य बुँदाहरू' : 'Key Takeaways'}</h2>
@@ -253,7 +277,6 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
             </aside>
           )}
 
-          {/* Full Original Synthesized Article Body */}
           <div className="st-body">
             {story.bodyParagraphs.map((p, idx) => (
               <p key={idx}>
@@ -263,9 +286,9 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
                     type="button"
                     className="nr-cite-btn"
                     onClick={() => document.getElementById(`st-cite-${p.citationNum}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
-                    title={`Source ${p.citationNum} (${p.source})`}
+                    title={isNe ? `स्रोत ${formatNumber(p.citationNum)} (${p.source})` : `Source ${p.citationNum} (${p.source})`}
                   >
-                    {p.citationNum}
+                    {formatNumber(p.citationNum)}
                   </button>
                 </sup>
               </p>
@@ -274,7 +297,6 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
             <p className="st-context-note">{story.contextLine}</p>
           </div>
 
-          {/* Extracted Facts & Figures */}
           {(story.facts.agencies.length > 0 || story.facts.figures.length > 0 || story.facts.locations.length > 0) && (
             <section className="st-facts-bar">
               {story.facts.agencies.length > 0 && (
@@ -310,11 +332,10 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
             </section>
           )}
 
-          {/* Cross-Check Coverage Across Outlets */}
           <section className="st-sources-section">
             <h2 className="st-section-title">
               {isNe
-                ? `स्रोत क्रस-चेक र तुलना (${story.sourceReports.length})`
+                ? `स्रोत क्रस-चेक र तुलना (${formatNumber(story.sourceReports.length)})`
                 : `How Outlets Covered This Story (${story.sourceReports.length})`}
             </h2>
             <div className="st-source-cards">
@@ -324,7 +345,7 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
                   <div key={rep.citationNum} id={`st-cite-${rep.citationNum}`} className="st-source-card">
                     <div className="st-source-card-head">
                       <span className="st-source-name">
-                        [{rep.citationNum}] {rep.source}
+                        [{formatNumber(rep.citationNum)}] {rep.source}
                       </span>
                       <span className="st-source-time">{rep.timeAgo}</span>
                     </div>
@@ -341,12 +362,11 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
           </section>
         </article>
 
-        {/* RIGHT SIDEBAR — More Stories & Daily Briefing */}
         <aside className="st-sidebar no-print">
           <div className="fb-rail-card fb-newsroom-rail">
             <div className="fb-nr-masthead">
               <span>{isNe ? 'दैनिक संक्षेप' : 'DAILY BRIEFING'}</span>
-              <span>{story.lang.toUpperCase()}</span>
+              <span>{isNe ? 'नेपाली' : 'EN'}</span>
             </div>
             <p className="fb-nr-meta" style={{ marginBottom: 10 }}>
               {isNe
@@ -372,7 +392,7 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
                     onClick={() => openStory(rel.id)}
                   >
                     <span className="st-related-title">{rel.title}</span>
-                    <span className="st-related-meta">{rel.source} · {rel.timeAgo || 'recent'}</span>
+                    <span className="st-related-meta">{rel.source} · {rel.timeAgo || (isNe ? 'हालै' : 'recent')}</span>
                   </button>
                 ))}
               </div>

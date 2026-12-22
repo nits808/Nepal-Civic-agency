@@ -1,13 +1,23 @@
 // ═══════════════════════════════════════════════════════════════
 // Original Multi-Source Story Synthesis Engine (pure ESM)
 // Investigates ALL related coverage across Nepal outlets and
-// compiles ONE cohesive, original newspaper article — just like
-// The Kathmandu Post, Online Khabar, or Ratopati.
+// compiles ONE cohesive, original newspaper article.
 // ═══════════════════════════════════════════════════════════════
 
 import { tokenizeTitle, jaccard, isDevanagari } from './clustering.js';
 import { CAT_LABELS, PROV_LABELS_NE } from './newsroomEngine.js';
 import { buildDeepLink } from './socialPostEngine.js';
+import { formatDate, formatTimeAgo, toDevanagariDigits } from '../i18n/formatters.js';
+import {
+  ensurePureNepaliText,
+  hasLatin,
+  localizeArticle,
+  localizeCategory,
+  localizeDistrict,
+  localizeProvince,
+  localizeSourceName,
+} from '../i18n/translator.js';
+import { AGENCIES_NE } from '../i18n/dictionaries.js';
 
 const AGENCIES = [
   'Supreme Court', 'Patan High Court', 'Special Court', 'District Court',
@@ -73,7 +83,7 @@ function splitCleanSentences(text) {
     const endsCleanly = /[.!?।"'”’)]$/.test(raw);
     if (!endsCleanly) {
       if (out.length > 0) continue;
-      out.push(trimWords(raw, raw.length - 1));
+      out.push(trimWords(raw, Math.max(10, raw.length - 1)));
     } else {
       out.push(raw);
     }
@@ -91,25 +101,12 @@ function extractImage(article) {
   return article?.og_image || article?.image_url || article?.imageUrl || null;
 }
 
-function safeFormatDate(dateVal, lang) {
-  try {
-    const d = new Date(dateVal || Date.now());
-    if (Number.isNaN(d.getTime())) return '';
-    return d.toLocaleString(lang === 'ne' ? 'ne-NP' : 'en-US', {
-      weekday: 'short',
-      month: 'long',
-      day: 'numeric',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  } catch {
-    return '';
-  }
-}
-
-export function buildOriginalStoryArticle(targetId, allArticles = [], { fallbackArticle = null } = {}) {
-  const list = Array.isArray(allArticles)
+export function buildOriginalStoryArticle(
+  targetId,
+  allArticles = [],
+  { fallbackArticle = null, lang: explicitLang = null, translationCache = {} } = {}
+) {
+  const rawList = Array.isArray(allArticles)
     ? allArticles.filter((a) => a && a.title).map((a) => ({
         ...a,
         title: cleanText(a.title),
@@ -117,46 +114,63 @@ export function buildOriginalStoryArticle(targetId, allArticles = [], { fallback
       }))
     : [];
 
-  let anchor = list.find((a) => String(a.id) === String(targetId));
-  if (!anchor && fallbackArticle && fallbackArticle.title) {
-    anchor = {
+  let rawAnchor = rawList.find((a) => String(a.id) === String(targetId));
+  if (!rawAnchor && fallbackArticle && fallbackArticle.title) {
+    rawAnchor = {
       ...fallbackArticle,
       title: cleanText(fallbackArticle.title),
       description: cleanText(fallbackArticle.description || ''),
     };
   }
-  if (!anchor && list.length > 0 && !targetId) {
-    anchor = list[0];
+  if (!rawAnchor && rawList.length > 0 && !targetId) {
+    rawAnchor = rawList[0];
   }
-  if (!anchor) return null;
+  if (!rawAnchor) return null;
 
-  const isNe = isDevanagari(anchor.title);
-  const lang = isNe ? 'ne' : 'en';
+  const resolvedLang = explicitLang === 'en' || explicitLang === 'ne'
+    ? explicitLang
+    : (isDevanagari(rawAnchor.title) ? 'ne' : 'en');
+  const isNe = resolvedLang === 'ne';
+
+  const anchor = isNe ? localizeArticle(rawAnchor, 'ne', translationCache) : rawAnchor;
+  const list = isNe ? rawList.map((a) => localizeArticle(a, 'ne', translationCache)) : rawList;
+
+  // Match related articles using raw English titles too so cross-source matching remains accurate
+  const rawAnchorTokens = new Set(tokenizeTitle(rawAnchor.title));
   const anchorTokens = new Set(tokenizeTitle(anchor.title));
 
-  // Find ALL articles investigating the same story across all outlets (even slight category differences)
   const matched = [anchor];
+  const matchedRaw = [rawAnchor];
   const usedIds = new Set([String(anchor.id || anchor.link || anchor.title)]);
-  for (const a of list) {
+  for (let i = 0; i < list.length; i++) {
+    const a = list[i];
+    const ra = rawList[i];
     const key = String(a.id || a.link || a.title);
     if (usedIds.has(key)) continue;
-    const tok = new Set(tokenizeTitle(a.title));
-    const sim = jaccard(anchorTokens, tok);
+
+    const tokRaw = new Set(tokenizeTitle(ra.title));
+    const simRaw = jaccard(rawAnchorTokens, tokRaw);
+    const tokLoc = new Set(tokenizeTitle(a.title));
+    const simLoc = jaccard(anchorTokens, tokLoc);
     let shared = 0;
-    for (const t of anchorTokens) if (tok.has(t)) shared++;
-    if (sim >= 0.24 || (shared >= 3 && sim >= 0.18)) {
+    for (const t of rawAnchorTokens) if (tokRaw.has(t)) shared++;
+
+    if (simRaw >= 0.24 || simLoc >= 0.24 || (shared >= 3 && simRaw >= 0.18)) {
       usedIds.add(key);
       matched.push(a);
+      matchedRaw.push(ra);
     }
   }
 
-  // Sort richest description + newest first for synthesis
-  const ordered = [...matched].sort((a, b) => {
-    const msDiff = (new Date(b.date || 0).getTime() || 0) - (new Date(a.date || 0).getTime() || 0);
-    return msDiff !== 0 ? msDiff : (b.description?.length || 0) - (a.description?.length || 0);
+  const paired = matched.map((loc, idx) => ({ loc, raw: matchedRaw[idx] || loc }));
+  paired.sort((x, y) => {
+    const msDiff = (new Date(y.loc.date || 0).getTime() || 0) - (new Date(x.loc.date || 0).getTime() || 0);
+    return msDiff !== 0 ? msDiff : (y.loc.description?.length || 0) - (x.loc.description?.length || 0);
   });
 
-  // Deduplicated sources list
+  const ordered = paired.map((p) => p.loc);
+  const orderedRaw = paired.map((p) => p.raw);
+
   const sources = [...new Set(ordered.map((a) => a.source).filter(Boolean))];
   const primaryImage =
     ordered.find((a) => a.hasRealImage && extractImage(a))?.imageUrl ||
@@ -174,16 +188,15 @@ export function buildOriginalStoryArticle(targetId, allArticles = [], { fallback
     citations.push({
       num,
       id: a.id,
-      title: a.title,
-      source: a.source || 'Verified Source',
+      title: isNe ? ensurePureNepaliText(a.title) : a.title,
+      source: isNe ? localizeSourceName(a._rawSource || a.source, 'ne') : (a.source || 'Verified Source'),
       url: a.link || '#',
-      timeAgo: a.timeAgo || 'recent',
+      timeAgo: formatTimeAgo(a.timeAgo || a.date, resolvedLang),
       date: a.date,
     });
     return num;
   };
 
-  // Combine unique narrative paragraphs across ALL sources covering this story
   const seenSentSets = [new Set(tokenizeTitle(anchor.title))];
   const bodyParagraphs = [];
 
@@ -191,11 +204,12 @@ export function buildOriginalStoryArticle(targetId, allArticles = [], { fallback
     const num = cite(a);
     const sents = splitCleanSentences(a.description);
     for (const s of sents) {
-      const tok = new Set(tokenizeTitle(s));
+      const cleanS = isNe && hasLatin(s) ? ensurePureNepaliText(s) : s;
+      const tok = new Set(tokenizeTitle(cleanS));
       if (seenSentSets.some((prev) => jaccard(prev, tok) >= 0.56)) continue;
       seenSentSets.push(tok);
       bodyParagraphs.push({
-        text: s,
+        text: cleanS,
         source: a.source,
         citationNum: num,
       });
@@ -204,7 +218,6 @@ export function buildOriginalStoryArticle(targetId, allArticles = [], { fallback
     if (bodyParagraphs.length >= 10) break;
   }
 
-  // Always provide a strong newsroom lead even if RSS descriptions were brief
   if (bodyParagraphs.length === 0) {
     const num = cite(anchor);
     bodyParagraphs.push({
@@ -216,23 +229,31 @@ export function buildOriginalStoryArticle(targetId, allArticles = [], { fallback
     });
   }
 
-  // Extract agencies, figures, and locations across ALL sources covering this story
+  // Extract agencies, figures, and locations from raw + localized text
   const agenciesSet = new Set();
   const amountsSet = new Set();
   const locsSet = new Set();
-  for (const a of ordered) {
-    const hay = `${a.title} ${a.description || ''}`;
+  for (let i = 0; i < ordered.length; i++) {
+    const a = ordered[i];
+    const ra = orderedRaw[i] || a;
+    const hay = `${ra.title} ${ra.description || ''} ${a.title} ${a.description || ''}`;
     for (const ag of AGENCIES) {
-      if (makeBoundaryRegex(ag).test(hay)) agenciesSet.add(ag);
+      if (makeBoundaryRegex(ag).test(hay)) {
+        agenciesSet.add(isNe ? (AGENCIES_NE[ag] || ensurePureNepaliText(ag)) : ag);
+      }
     }
-    const nums = hay.match(NUMBER_RE) || [];
+    const nums = `${ra.title} ${ra.description || ''}`.match(NUMBER_RE) || [];
     for (const raw of nums) {
       const cleaned = raw.replace(/\s+/g, ' ').trim();
-      if (cleaned.length >= 4 && amountsSet.size < 6) amountsSet.add(cleaned);
+      if (cleaned.length >= 4 && amountsSet.size < 6) {
+        amountsSet.add(isNe ? ensurePureNepaliText(cleaned) : cleaned);
+      }
     }
-    if (a.district) locsSet.add(a.district);
-    if (a.province && a.province !== 'International') {
-      locsSet.add(isNe ? (PROV_LABELS_NE[a.province] || a.province) : a.province);
+    const rawDist = ra.district || a._rawDistrict || a.district;
+    const rawProv = ra.province || a._rawProvince || a.province;
+    if (rawDist) locsSet.add(localizeDistrict(rawDist, resolvedLang));
+    if (rawProv && rawProv !== 'International') {
+      locsSet.add(localizeProvince(rawProv, resolvedLang));
     }
   }
 
@@ -240,7 +261,6 @@ export function buildOriginalStoryArticle(targetId, allArticles = [], { fallback
   const figures = [...amountsSet];
   const locations = [...locsSet].slice(0, 4);
 
-  // Build crisp Key Takeaways (2–4 factual points)
   const keyTakeaways = [];
   if (bodyParagraphs[0]) {
     keyTakeaways.push(trimWords(bodyParagraphs[0].text, 165));
@@ -248,7 +268,7 @@ export function buildOriginalStoryArticle(targetId, allArticles = [], { fallback
   if (sources.length > 1) {
     keyTakeaways.push(
       isNe
-        ? `यो समाचार ${sources.length} वटा स्वतन्त्र सञ्चारमाध्यम (${sources.slice(0, 4).join(', ')}) द्वारा पुष्टि गरिएको छ।`
+        ? `यो समाचार ${toDevanagariDigits(sources.length)} वटा स्वतन्त्र सञ्चारमाध्यम (${sources.slice(0, 4).join(', ')}) द्वारा पुष्टि गरिएको छ।`
         : `Verified across ${sources.length} independent outlets: ${sources.slice(0, 4).join(', ')}.`
     );
   }
@@ -270,63 +290,67 @@ export function buildOriginalStoryArticle(targetId, allArticles = [], { fallback
     keyTakeaways.push(trimWords(bodyParagraphs[2].text, 155));
   }
 
-  // Editorial deck (subheadline)
   const deck = bodyParagraphs[0]
     ? trimWords(bodyParagraphs[0].text, 185)
     : isNe
-      ? `${sources.length} स्रोतहरूको रिपोर्टबाट संकलित विस्तृत समाचार।`
+      ? `${toDevanagariDigits(sources.length)} स्रोतहरूको रिपोर्टबाट संकलित विस्तृत समाचार।`
       : `Compiled from ${sources.length} verified outlet${sources.length === 1 ? '' : 's'} by the Nepal Civic Intelligence Desk.`;
 
-  // Cross-check list — one entry per unique source/article
   const sourceReports = ordered.slice(0, 8).map((a) => ({
     id: a.id,
-    source: a.source || 'News Outlet',
-    headline: a.title,
-    excerpt: trimWords(a.description || '', 150),
-    timeAgo: a.timeAgo || 'recent',
+    source: a.source || (isNe ? 'समाचार माध्यम' : 'News Outlet'),
+    headline: isNe && hasLatin(a.title) ? ensurePureNepaliText(a.title) : a.title,
+    excerpt: trimWords(isNe && hasLatin(a.description) ? ensurePureNepaliText(a.description || '') : (a.description || ''), 150),
+    timeAgo: formatTimeAgo(a.timeAgo || a.date, resolvedLang),
     url: a.link || '#',
     citationNum: cite(a),
   }));
 
-  // Context & Background closing paragraph synthesized strictly from gathered facts
   const contextLine = isNe
-    ? `नेपाल सिभिक इन्टेलिजेन्स डेस्कले यो रिपोर्ट तयार पार्दा ${sources.length} स्रोत (${sources.slice(0, 4).join(', ')}) का ताजा सामग्रीहरू क्रस-चेक गरेको छ। नयाँ विवरण आएसँगै यो लेख स्वतः अद्यावधिक हुन्छ।`
+    ? `नेपाल नागरिक सूचना डेस्कले यो रिपोर्ट तयार पार्दा ${toDevanagariDigits(sources.length)} स्रोत (${sources.slice(0, 4).join(', ')}) का ताजा सामग्रीहरू क्रस-चेक गरेको छ। नयाँ विवरण आएसँगै यो लेख स्वतः अद्यावधिक हुन्छ।`
     : `This original synthesis was compiled by the Nepal Civic Intelligence Desk by cross-checking ${sources.length} verified report${sources.length === 1 ? '' : 's'} (${sources.slice(0, 4).join(', ')}). As additional verified reporting arrives, this page updates automatically.`;
 
-  // Related Stories (same language + Nepal-relevant + same category or province, excluding matched cluster)
   const relatedStories = list
-    .filter((a) => {
+    .filter((a, idx) => {
       const k = String(a.id || a.link || a.title);
       if (usedIds.has(k)) return false;
-      if (isDevanagari(a.title) !== isNe) return false;
-      const hay = `${a.title} ${a.description || ''}`;
+      const ra = rawList[idx] || a;
+      if (!isNe && isDevanagari(ra.title)) return false;
+      const hay = `${ra.title} ${ra.description || ''}`;
       if (!NEPAL_RE.test(hay)) {
-        if (a.category === 'international' || a.province === 'International') return false;
-        if (a.feedType === 'intl' || INTL_WIRE_RE.test(a.source || '')) return false;
+        if (ra.category === 'international' || ra.province === 'International') return false;
+        if (ra.feedType === 'intl' || INTL_WIRE_RE.test(ra.source || '')) return false;
         if (FOREIGN_NOISE_RE.test(hay)) return false;
       }
       return true;
     })
     .sort((a, b) => {
-      const scoreA = (a.category === anchor.category ? 3 : 0) + (a.province === anchor.province ? 1 : 0);
-      const scoreB = (b.category === anchor.category ? 3 : 0) + (b.province === anchor.province ? 1 : 0);
+      const catA = a._rawCategory || a.category;
+      const catB = b._rawCategory || b.category;
+      const provA = a._rawProvince || a.province;
+      const provB = b._rawProvince || b.province;
+      const anchorCat = anchor._rawCategory || anchor.category;
+      const anchorProv = anchor._rawProvince || anchor.province;
+      const scoreA = (catA === anchorCat ? 3 : 0) + (provA === anchorProv ? 1 : 0);
+      const scoreB = (catB === anchorCat ? 3 : 0) + (provB === anchorProv ? 1 : 0);
       return scoreB - scoreA;
     })
     .slice(0, 6);
 
-  const cat = anchor.category || 'politics';
-  const catLabel = CAT_LABELS[cat]?.[lang] || cat;
-  const provLabel = isNe ? (PROV_LABELS_NE[anchor.province] || anchor.province || 'नेपाल') : (anchor.province || 'Nepal');
+  const cat = anchor._rawCategory || anchor.category || 'politics';
+  const catLabel = CAT_LABELS[cat]?.[resolvedLang] || localizeCategory(cat, resolvedLang);
+  const rawAnchorProv = anchor._rawProvince || anchor.province;
+  const provLabel = isNe ? (PROV_LABELS_NE[rawAnchorProv] || localizeProvince(rawAnchorProv, 'ne') || 'नेपाल') : (rawAnchorProv || 'Nepal');
   const totalWords =
     anchor.title.split(/\s+/).length +
     deck.split(/\s+/).length +
     bodyParagraphs.reduce((s, p) => s + p.text.split(/\s+/).length, 0);
 
-  const shareUrl = buildDeepLink({ kind: 'story', id: anchor.id, lang });
+  const shareUrl = buildDeepLink({ kind: 'story', id: anchor.id, lang: resolvedLang });
 
   return {
     id: anchor.id,
-    lang,
+    lang: resolvedLang,
     category: cat,
     catLabel,
     province: provLabel,
@@ -334,10 +358,10 @@ export function buildOriginalStoryArticle(targetId, allArticles = [], { fallback
     headline: anchor.title,
     deck,
     leadImageUrl: primaryImage,
-    byline: isNe ? 'नेपाल सिभिक इन्टेलिजेन्स डेस्क' : 'Nepal Civic Intelligence Desk',
-    publishedAt: safeFormatDate(ordered[ordered.length - 1]?.date || anchor.date, lang),
-    updatedAt: safeFormatDate(ordered[0]?.date || anchor.date, lang),
-    timeAgo: ordered[0]?.timeAgo || anchor.timeAgo || 'recent',
+    byline: isNe ? 'नेपाल नागरिक सूचना डेस्क' : 'Nepal Civic Intelligence Desk',
+    publishedAt: formatDate(ordered[ordered.length - 1]?.date || anchor.date, resolvedLang, { weekday: 'short', month: 'long', includeTime: true }),
+    updatedAt: formatDate(ordered[0]?.date || anchor.date, resolvedLang, { weekday: 'short', month: 'long', includeTime: true }),
+    timeAgo: formatTimeAgo(ordered[0]?.timeAgo || ordered[0]?.date || anchor.timeAgo || anchor.date, resolvedLang),
     readMinutes: Math.max(2, Math.round(totalWords / 180)),
     sourceCount: sources.length,
     sources,
@@ -352,14 +376,14 @@ export function buildOriginalStoryArticle(targetId, allArticles = [], { fallback
     socialPayload: {
       kind: 'story',
       id: anchor.id,
-      lang,
+      lang: resolvedLang,
       title: anchor.title,
       summary: deck,
       bullets: keyTakeaways.slice(0, 3),
       category: cat,
-      source: sources.length > 1 ? `${sources.length} verified sources` : anchor.source,
-      province: anchor.province || 'Nepal',
-      timeAgo: ordered[0]?.timeAgo || anchor.timeAgo || '',
+      source: sources.length > 1 ? (isNe ? `${toDevanagariDigits(sources.length)} प्रमाणित स्रोत` : `${sources.length} verified sources`) : anchor.source,
+      province: provLabel,
+      timeAgo: formatTimeAgo(ordered[0]?.timeAgo || anchor.timeAgo || '', resolvedLang),
       url: shareUrl,
     },
   };

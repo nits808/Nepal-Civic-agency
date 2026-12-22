@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { CAT_COLORS, CAT_ICONS, FALLBACK_IMAGES, resolveArticleImage, articleLocation, isSourceVerified } from '../data.js';
 import { useModal } from '../ModalContext.jsx';
 import { buildDeepLink } from '../utils/socialPostEngine.js';
+import { useLanguage } from '../context/LanguageContext.jsx';
+import { localizeCategory, localizeSourceInitials } from '../i18n/translator.js';
 
 const NAMED_ENTITIES = {
   amp: '&', lt: '<', gt: '>', quot: '"', apos: "'",
@@ -23,13 +25,6 @@ function decodeEntities(str) {
   });
 }
 
-function getSourceInitials(name = '') {
-  const clean = String(name || 'N').trim();
-  const words = clean.split(/\s+/).filter(Boolean);
-  if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
-  return clean.slice(0, 2).toUpperCase();
-}
-
 export default function FeedPostCard({
   article,
   clusterInfo,
@@ -39,13 +34,15 @@ export default function FeedPostCard({
   onToggleSave,
 }) {
   const { openModal } = useModal();
+  const { effectiveLang, isNe, localizeArticle, t } = useLanguage();
   const [expanded, setExpanded] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
 
-  const cat = article?.category || 'politics';
+  const locArticle = localizeArticle(article);
+  const cat = locArticle?._rawCategory || locArticle?.category || 'politics';
   const clr = CAT_COLORS[cat] || '#1a6aff';
   const fallbackUrl = FALLBACK_IMAGES[cat] || '/images/default-fallback.svg';
-  const resolved = resolveArticleImage(article);
+  const resolved = resolveArticleImage(locArticle);
   const [imgSrc, setImgSrc] = useState(resolved.url || fallbackUrl);
   const [isFallback, setIsFallback] = useState(resolved.type !== 'rss');
 
@@ -54,16 +51,17 @@ export default function FeedPostCard({
     setIsFallback(resolved.type !== 'rss');
   }, [resolved.url, resolved.type, fallbackUrl]);
 
-  const titleText = decodeEntities(article?.title || '');
-  const desc = decodeEntities(article?.description || '').trim();
+  const titleText = decodeEntities(locArticle?.title || '');
+  const desc = decodeEntities(locArticle?.description || '').trim();
   const needsExpand = desc.length > 180;
   const shownDesc = expanded || !needsExpand ? desc : `${desc.slice(0, 180).trimEnd()}…`;
-  const verified = isSourceVerified(article?.source);
-  const loc = articleLocation(article);
+  const verified = isSourceVerified(locArticle?._rawSource || locArticle?.source);
+  const loc = articleLocation(locArticle, effectiveLang);
+  const initials = localizeSourceInitials(locArticle?._rawSource || locArticle?.source, effectiveLang);
 
   const handleOpen = () => {
-    if (article?.id) {
-      window.location.hash = `#/story?id=${encodeURIComponent(article.id)}`;
+    if (locArticle?.id) {
+      window.location.hash = `#/story?id=${encodeURIComponent(locArticle.id)}&lang=${encodeURIComponent(effectiveLang)}`;
       window.scrollTo({ top: 0, behavior: 'auto' });
     } else {
       openModal({ ...article, title: titleText, description: desc, imageUrl: imgSrc });
@@ -71,7 +69,7 @@ export default function FeedPostCard({
   };
 
   const handleCopyLink = async () => {
-    const url = buildDeepLink({ kind: 'story', id: article.id });
+    const url = buildDeepLink({ kind: 'story', id: locArticle.id, lang: effectiveLang });
     try {
       await navigator.clipboard.writeText(url);
       setCopiedLink(true);
@@ -83,25 +81,27 @@ export default function FeedPostCard({
 
   return (
     <article className="fb-post-card">
-      {/* Header */}
       <div className="fb-post-head">
         <div className="fb-avatar" style={{ background: clr }} aria-hidden="true">
-          {getSourceInitials(article.source)}
+          {initials}
         </div>
         <div className="fb-post-meta">
           <div className="fb-source-row">
-            <span className="fb-source-name">{article.source || 'Nepal News'}</span>
+            <span className="fb-source-name">{locArticle.source}</span>
             {verified && (
-              <span className="fb-verified-badge" title="Verified source" aria-label="Verified source">✓</span>
+              <span className="fb-verified-badge" title={t('verifiedSource')} aria-label={t('verifiedSource')}>✓</span>
             )}
             {clusterInfo?.sourceCount > 1 && (
-              <span className="fb-cluster-chip" title={`Covered by ${clusterInfo.sources.join(', ')}`}>
-                {clusterInfo.sourceCount} sources
+              <span
+                className="fb-cluster-chip"
+                title={isNe ? `${clusterInfo.sourceCount} स्रोतद्वारा प्रकाशित` : `Covered by ${clusterInfo.sources.join(', ')}`}
+              >
+                {t('sourcesCount', { n: clusterInfo.sourceCount })}
               </span>
             )}
           </div>
           <div className="fb-sub-meta">
-            <span>{article.timeAgo || 'recent'}</span>
+            <span>{locArticle.timeAgo}</span>
             <span>·</span>
             <span>{loc}</span>
           </div>
@@ -110,14 +110,18 @@ export default function FeedPostCard({
           className="fb-cat-tag"
           style={{ background: `${clr}18`, color: clr, border: `1px solid ${clr}40` }}
         >
-          {CAT_ICONS[cat] || '📰'} {cat}
+          {CAT_ICONS[cat] || '📰'} {localizeCategory(cat, effectiveLang)}
         </span>
       </div>
 
-      {/* Body text */}
       <div className="fb-post-body">
-        <h3 className="fb-post-title" onClick={handleOpen} role="button" tabIndex={0}
-          onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && handleOpen()}>
+        <h3
+          className="fb-post-title"
+          onClick={handleOpen}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && handleOpen()}
+        >
           {titleText}
         </h3>
         {desc && (
@@ -125,18 +129,17 @@ export default function FeedPostCard({
             {shownDesc}{' '}
             {needsExpand && (
               <button type="button" className="fb-see-more" onClick={() => setExpanded((v) => !v)}>
-                {expanded ? 'Show less' : 'See more'}
+                {expanded ? t('showLess') : t('seeMore')}
               </button>
             )}
           </p>
         )}
       </div>
 
-      {/* Edge-to-edge media */}
       <div className="fb-post-media-wrap" onClick={handleOpen} role="button" tabIndex={-1}>
         <img
           src={imgSrc}
-          alt={article.title}
+          alt={titleText}
           loading="lazy"
           decoding="async"
           className={`fb-post-media ${isFallback ? 'is-fallback' : ''}`}
@@ -148,37 +151,38 @@ export default function FeedPostCard({
           }}
         />
         {!isFallback && (
-          <span className="fb-photo-pill" title="Source article photo">📸 Photo</span>
+          <span className="fb-photo-pill" title={isNe ? 'मूल समाचारको तस्बिर' : 'Source article photo'}>
+            {t('photo')}
+          </span>
         )}
       </div>
 
-      {/* Interactive action bar */}
       <div className="fb-post-actions">
         <button
           type="button"
           className={`fb-action-btn ${liked ? 'liked' : ''}`}
-          onClick={() => onToggleLike(article.id)}
+          onClick={() => onToggleLike(locArticle.id)}
           aria-pressed={liked}
         >
           <span>{liked ? '❤️' : '🤍'}</span>
-          <span>{liked ? 'Liked' : 'Like'}</span>
+          <span>{liked ? t('liked') : t('like')}</span>
         </button>
         <button
           type="button"
           className={`fb-action-btn ${saved ? 'saved' : ''}`}
-          onClick={() => onToggleSave(article.id)}
+          onClick={() => onToggleSave(locArticle.id)}
           aria-pressed={saved}
         >
           <span>{saved ? '🔖' : '📑'}</span>
-          <span>{saved ? 'Saved' : 'Save'}</span>
+          <span>{saved ? t('savedBtn') : t('save')}</span>
         </button>
         <button type="button" className="fb-action-btn" onClick={handleOpen}>
           <span>📖</span>
-          <span>Read</span>
+          <span>{t('read')}</span>
         </button>
         <button type="button" className="fb-action-btn fb-action-share" onClick={handleCopyLink}>
           <span>{copiedLink ? '✓' : '🔗'}</span>
-          <span>{copiedLink ? 'Copied' : 'Copy Link'}</span>
+          <span>{copiedLink ? t('copied') : t('copyLink')}</span>
         </button>
       </div>
     </article>

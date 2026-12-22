@@ -5,6 +5,15 @@
 // ═══════════════════════════════════════════════════════════════
 
 import { tokenizeTitle, jaccard } from './clustering.js';
+import { AGENCIES_NE, EXPLORER_CASES_NE } from '../i18n/dictionaries.js';
+import { formatDate, formatTimeAgo, toDevanagariDigits } from '../i18n/formatters.js';
+import {
+  ensurePureNepaliText,
+  localizeArticle,
+  localizeDistrict,
+  localizeProvince,
+  localizeSourceName,
+} from '../i18n/translator.js';
 
 const AGENCIES = [
   'Supreme Court', 'Patan High Court', 'Special Court', 'District Court',
@@ -69,7 +78,6 @@ export function matchCaseArticles(caseDef, articles = []) {
       }
     }
 
-    // Entities only reinforce when at least one primary keyword matched
     if (primaryHits > 0) {
       for (const ent of entityKws) {
         if (ent.re.test(title) || ent.re.test(desc)) {
@@ -90,7 +98,8 @@ export function matchCaseArticles(caseDef, articles = []) {
   });
 }
 
-export function extractCaseFacts(matchedArticles = []) {
+export function extractCaseFacts(matchedArticles = [], lang = 'en') {
+  const isNe = lang === 'ne';
   const agenciesSet = new Set();
   const amountsSet = new Set();
   const locCounts = new Map();
@@ -99,14 +108,20 @@ export function extractCaseFacts(matchedArticles = []) {
   for (const a of matchedArticles) {
     const text = `${a.title || ''} ${a.description || ''}`;
     for (const ag of AGENCIES) {
-      if (makeBoundaryRegex(ag).test(text)) agenciesSet.add(ag);
+      if (makeBoundaryRegex(ag).test(text)) {
+        agenciesSet.add(isNe ? (AGENCIES_NE[ag] || ensurePureNepaliText(ag)) : ag);
+      }
     }
     const amtMatches = text.match(AMOUNT_RE) || [];
     for (const m of amtMatches) {
       const cleaned = m.replace(/\s+/g, ' ').trim();
-      if (cleaned.length >= 4 && amountsSet.size < 6) amountsSet.add(cleaned);
+      if (cleaned.length >= 4 && amountsSet.size < 6) {
+        amountsSet.add(isNe ? ensurePureNepaliText(cleaned) : cleaned);
+      }
     }
-    const loc = [a.district, a.province].filter(Boolean).join(', ');
+    const dist = isNe ? localizeDistrict(a.district, 'ne') : a.district;
+    const prov = isNe && a.province ? localizeProvince(a.province, 'ne') : a.province;
+    const loc = [dist, prov].filter(Boolean).join(', ');
     if (loc) locCounts.set(loc, (locCounts.get(loc) || 0) + 1);
 
     const ms = new Date(a.date || 0).getTime();
@@ -119,11 +134,23 @@ export function extractCaseFacts(matchedArticles = []) {
     .map(([loc]) => loc);
 
   const ageHours = latestMs > 0 ? Math.max(0, (Date.now() - latestMs) / 3_600_000) : Infinity;
-  let activityStatus = { key: 'monitoring', label: 'Monitoring', color: '#64748b' };
+  let activityStatus = {
+    key: 'monitoring',
+    label: isNe ? 'निगरानीमा' : 'Monitoring',
+    color: '#64748b',
+  };
   if (matchedArticles.length > 0 && ageHours < 48) {
-    activityStatus = { key: 'active', label: 'Active Development', color: '#ef4444' };
+    activityStatus = {
+      key: 'active',
+      label: isNe ? 'सक्रिय विकासक्रम' : 'Active Development',
+      color: '#ef4444',
+    };
   } else if (matchedArticles.length > 0 && ageHours < 24 * 14) {
-    activityStatus = { key: 'recent', label: 'Recent Update', color: '#f59e0b' };
+    activityStatus = {
+      key: 'recent',
+      label: isNe ? 'ताजा अद्यावधिक' : 'Recent Update',
+      color: '#f59e0b',
+    };
   }
 
   return {
@@ -135,14 +162,18 @@ export function extractCaseFacts(matchedArticles = []) {
   };
 }
 
-export function buildMergedCaseTimeline(caseDef, matchedArticles = []) {
+export function buildMergedCaseTimeline(caseDef, matchedArticles = [], { lang = 'en', translationCache = {} } = {}) {
+  const isNe = lang === 'ne';
+  const neCase = isNe ? EXPLORER_CASES_NE[caseDef?.id] : null;
+
   const archiveNodes = (Array.isArray(caseDef?.timeline) ? caseDef.timeline : []).map((evt, idx) => {
     const ms = new Date(evt.date || 0).getTime();
+    const neEvt = neCase?.timeline?.[idx];
     return {
       id: `arch-${caseDef.id}-${idx}`,
-      date: evt.date || 'Archive',
+      date: isNe ? (neEvt?.date || toDevanagariDigits(evt.date || 'अभिलेख')) : (evt.date || 'Archive'),
       timestamp: Number.isFinite(ms) ? ms : 0,
-      text: evt.text,
+      text: isNe ? (neEvt?.text || ensurePureNepaliText(evt.text)) : evt.text,
       summary: '',
       origin: 'archive',
       sources: [],
@@ -150,7 +181,6 @@ export function buildMergedCaseTimeline(caseDef, matchedArticles = []) {
     };
   });
 
-  // Group live articles by YYYY-MM-DD and merge duplicates with Jaccard >= 0.40
   const byDay = new Map();
   for (const a of matchedArticles) {
     const dt = new Date(a.date || 0);
@@ -176,23 +206,29 @@ export function buildMergedCaseTimeline(caseDef, matchedArticles = []) {
         }
       }
       group.sort((a, b) => (new Date(b.date || 0).getTime() || 0) - (new Date(a.date || 0).getTime() || 0));
-      const lead = group[0];
-      const ms = new Date(lead.date || 0).getTime();
+      const leadRaw = group[0];
+      const lead = isNe ? localizeArticle(leadRaw, 'ne', translationCache) : leadRaw;
+      const ms = new Date(leadRaw.date || 0).getTime();
       liveNodes.push({
         id: `live-${lead.id || `${day}-${i}`}`,
-        date: day,
+        date: isNe
+          ? (day === 'Recent' ? 'हालै' : formatDate(day, 'ne'))
+          : day,
         timestamp: Number.isFinite(ms) ? ms : Date.now(),
         text: lead.title,
         summary: (lead.description || '').slice(0, 180),
         origin: 'live',
-        sources: [...new Set(group.map((g) => g.source).filter(Boolean))],
-        links: group.map((g) => ({
-          id: g.id,
-          title: g.title,
-          source: g.source,
-          url: g.link,
-          timeAgo: g.timeAgo,
-        })),
+        sources: [...new Set(group.map((g) => localizeSourceName(g.source, lang)).filter(Boolean))],
+        links: group.map((g) => {
+          const lg = isNe ? localizeArticle(g, 'ne', translationCache) : g;
+          return {
+            id: lg.id,
+            title: lg.title,
+            source: lg.source,
+            url: lg.link,
+            timeAgo: formatTimeAgo(g.timeAgo || g.date, lang),
+          };
+        }),
       });
     }
   }
@@ -206,23 +242,35 @@ export function buildMergedCaseTimeline(caseDef, matchedArticles = []) {
   };
 }
 
-export function enrichCase(caseDef, articles = []) {
+export function enrichCase(caseDef, articles = [], { lang = 'en', translationCache = {} } = {}) {
+  const isNe = lang === 'ne';
   const matchedArticles = matchCaseArticles(caseDef, articles);
-  const facts = extractCaseFacts(matchedArticles);
-  const timelineData = buildMergedCaseTimeline(caseDef, matchedArticles);
+  const facts = extractCaseFacts(matchedArticles, lang);
+  const timelineData = buildMergedCaseTimeline(caseDef, matchedArticles, { lang, translationCache });
   const uniqueSources = [...new Set(matchedArticles.map((a) => a.source).filter(Boolean))];
+  const neCase = isNe ? EXPLORER_CASES_NE[caseDef?.id] : null;
 
-  let autoSummaryLine = 'No new live articles in the current feed window; showing verified archive timeline.';
+  let autoSummaryLine = isNe
+    ? 'हालको फिड अवधिमा नयाँ प्रत्यक्ष लेख छैन; प्रमाणित अभिलेख समयरेखा देखाइएको छ।'
+    : 'No new live articles in the current feed window; showing verified archive timeline.';
   if (matchedArticles.length > 0) {
     const newest = matchedArticles[0];
+    const newestSrc = localizeSourceName(newest.source, lang);
+    const newestAgo = formatTimeAgo(newest.timeAgo || newest.date, lang);
     const agencyPart = facts.agencies.length > 0
-      ? ` Key bodies: ${facts.agencies.slice(0, 3).join(', ')}.`
+      ? (isNe
+          ? ` सम्बद्ध निकाय: ${facts.agencies.slice(0, 3).join(', ')}।`
+          : ` Key bodies: ${facts.agencies.slice(0, 3).join(', ')}.`)
       : '';
-    autoSummaryLine = `Latest: ${newest.source} (${newest.timeAgo || 'recent'}) — ${matchedArticles.length} live report${matchedArticles.length === 1 ? '' : 's'} from ${uniqueSources.length} source${uniqueSources.length === 1 ? '' : 's'}.${agencyPart}`;
+    autoSummaryLine = isNe
+      ? `पछिल्लो: ${newestSrc} (${newestAgo}) — ${toDevanagariDigits(uniqueSources.length)} स्रोतबाट ${toDevanagariDigits(matchedArticles.length)} प्रत्यक्ष रिपोर्ट।${agencyPart}`
+      : `Latest: ${newestSrc} (${newestAgo}) — ${matchedArticles.length} live report${matchedArticles.length === 1 ? '' : 's'} from ${uniqueSources.length} source${uniqueSources.length === 1 ? '' : 's'}.${agencyPart}`;
   }
 
   return {
     ...caseDef,
+    title: isNe ? (neCase?.title || ensurePureNepaliText(caseDef.title)) : caseDef.title,
+    summary: isNe ? (neCase?.summary || ensurePureNepaliText(caseDef.summary)) : caseDef.summary,
     matchedArticles,
     sourceCount: uniqueSources.length,
     facts,

@@ -46,6 +46,7 @@ function districtToProvince(district) {
 
 
 import { FEED_TYPES, TIER_META, CAT_COLORS, CAT_ICONS, KEYWORDS } from './config/constants.js';
+import { localizeDistrict, localizeProvince } from './i18n/translator.js';
 export { FEED_TYPES, TIER_META, CAT_COLORS, CAT_ICONS };
 
 // ═══════════════════════════════════════════════════════════════
@@ -278,7 +279,7 @@ const IMPACT_NEGATIVE_HINTS = [
   'strike against', 'citizens protest', 'unpopular', 'burden on',
 ];
 
-export function scorePublicImpact(text) {
+export function scorePublicImpact(text, lang = 'en') {
   const t = (text || '').toLowerCase();
   let posHits = 0, negHits = 0;
   for (const k of IMPACT_POSITIVE_HINTS) { if (t.includes(k)) posHits++; }
@@ -290,14 +291,19 @@ export function scorePublicImpact(text) {
   else if (net <= -2) impact = 'negative';
   else impact = 'mixed';
 
-  const effectLine = {
+  const effectLines = lang === 'ne' ? {
+    positive: 'प्रस्तुत शब्दावलीले घरपरिवार, श्रमिक वा सार्वजनिक सेवामा सकारात्मक लाभ पुग्ने संकेत गर्दछ — यकिन विवरणका लागि मूल सूचना हेर्नुहोस्।',
+    negative: 'रिपोर्टले लागत वृद्धि, अभाव, अवरोध वा जनअसन्तुष्टिमा जोड दिएको छ — निष्कर्ष निकाल्नुअघि आधिकारिक पाठ र स्थानीय प्रभाव जाँच्नुहोस्।',
+    mixed:    'समाचारमा सन्तुलन र मिश्रित असर देखिन्छ (जस्तै सुधारले एक वर्गलाई फाइदा पुर्‍याउँदा अर्कोलाई दबाब पर्न सक्छ); स्थान र क्षेत्रअनुसार प्रभाव फरक हुन्छ।',
+    unclear:  'यो अंशबाट नीतिगत प्रभाव स्वतः वर्गीकरण गर्न पर्याप्त संकेत उपलब्ध छैन; विस्तृत विवरणका लागि मूल नीति वा परिपत्र पढ्नुहोस्।',
+  } : {
     positive: 'Framing and wording often signal benefits for households, workers, or public services — confirm numbers and eligibility in the full notice.',
     negative: 'Reporting emphasises costs, scarcity, constraints, or discontent — check official texts and local impacts before concluding.',
     mixed:    'Trade-offs are visible (e.g. reform helping some groups while straining others); effects vary by place, sector, and income.',
     unclear:  'The excerpt does not contain enough cues to classify impact automatically; read the policy or circular for specifics.',
-  }[impact];
+  };
 
-  return { impact, posHits, negHits, net, effectLine };
+  return { impact, posHits, negHits, net, effectLine: effectLines[impact] };
 }
 
 export function parseRSS(xml, feed) {
@@ -447,7 +453,13 @@ export function parseRSS(xml, feed) {
 
 // Note: isSourceVerified is defined once above (uses RSS_FEEDS lookup).
 
-export function articleLocation(article) {
+export function articleLocation(article, lang = 'en') {
+  if (lang === 'ne') {
+    const dist = article?.districtLabel || localizeDistrict(article?.district, 'ne');
+    const prov = article?.provinceLabel || (article?.province ? localizeProvince(article.province, 'ne') : '');
+    const parts = [dist, prov].filter(Boolean);
+    return parts.length ? parts.join(', ') : 'नेपाल (अनुमानित)';
+  }
   const parts = [article?.district, article?.province].filter(Boolean);
   return parts.length ? parts.join(', ') : 'Nepal (inferred)';
 }

@@ -1,5 +1,7 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { isSourceVerified } from './data.js';
+import { useLanguage } from './context/LanguageContext.jsx';
+import { localizeSourceInitials } from './i18n/translator.js';
 
 const BREAKING_KEYWORDS = [
   'earthquake', 'flood', 'landslide', 'killed', 'dead', 'death', 'fire',
@@ -7,56 +9,36 @@ const BREAKING_KEYWORDS = [
   'disaster', 'rescue', 'missing', 'collapsed', 'avalanche', 'cyclone', 'storm',
   'shooting', 'attack', 'crisis', 'blackout', 'shutdown', 'protest', 'resign',
   'impeach', 'suspend', 'ban', 'strike', 'riot', 'violence', 'rape', 'murder',
+  'भूकम्प', 'बाढी', 'पहिरो', 'मृत्यु', 'आगलागी', 'विस्फोट', 'पक्राउ', 'आपतकालीन',
 ];
 
 const URGENT_KEYWORDS = [
   'earthquake', 'flood', 'landslide', 'killed', 'fire', 'blast', 'explosion',
   'avalanche', 'cyclone', 'shooting', 'attack', 'collapse',
+  'भूकम्प', 'बाढी', 'पहिरो', 'मृत्यु', 'आगलागी', 'विस्फोट',
 ];
 
 function isBreaking(article) {
-  const text = `${article.title} ${article.description || ''}`.toLowerCase();
-  return BREAKING_KEYWORDS.some(kw => text.includes(kw));
+  const text = `${article.title || ''} ${article.description || ''}`.toLowerCase();
+  return BREAKING_KEYWORDS.some((kw) => text.includes(kw));
 }
 
 function isUrgent(article) {
-  const text = `${article.title} ${article.description || ''}`.toLowerCase();
-  return URGENT_KEYWORDS.some(kw => text.includes(kw));
+  const text = `${article.title || ''} ${article.description || ''}`.toLowerCase();
+  return URGENT_KEYWORDS.some((kw) => text.includes(kw));
 }
 
-// Source name → 2-3 char initials badge
-function srcInitials(source = '') {
-  const MAP = {
-    'kathmandu post': 'KP', 'himalayan times': 'HT', 'my republica': 'MR',
-    'republica': 'MR', 'nepali times': 'NT', 'record nepal': 'RN',
-    'online khabar': 'OK', 'setopati': 'SP', 'ratopati': 'RP',
-    'lokaantar': 'LK', 'khabarhub': 'KH', 'annapurna': 'AE',
-    'nagarik': 'NG', 'gorkhapatra': 'GP', 'bbc': 'BBC',
-    'al jazeera': 'AJ', 'ntv': 'NTV', 'himalaya tv': 'HTV',
-    'kantipur': 'KTV', 'news24': 'N24', 'ap1': 'AP1',
-    'avenues': 'AV', 'image channel': 'IMG', 'rss': 'RSS',
-    'reliefweb': 'RW', 'baahrakhari': 'BK', 'ujyaalo': 'UJ',
-  };
-  const lower = source.toLowerCase();
-  for (const [key, val] of Object.entries(MAP)) {
-    if (lower.includes(key)) return val;
-  }
-  return source.replace(/[^A-Z]/g, '').slice(0, 3) ||
-    source.slice(0, 2).toUpperCase();
-}
-
-// ── Ticker item display ──────────────────────────────────────
-function TickerItem({ article, onClick, isDuplicate = false }) {
-  const urgent = isUrgent(article);
-  const initials = srcInitials(article.source);
-  const verified = isSourceVerified(article.source);
+function TickerItem({ article, rawArticle, onClick, isDuplicate = false, effectiveLang, t }) {
+  const urgent = isUrgent(rawArticle);
+  const initials = localizeSourceInitials(rawArticle.source, effectiveLang);
+  const verified = isSourceVerified(rawArticle.source);
   return (
     <span
       className={`ticker-item ${urgent ? 'ticker-urgent' : ''}`}
       onClick={() => onClick(article)}
       role="button"
       tabIndex={isDuplicate ? -1 : 0}
-      onKeyDown={e => {
+      onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           onClick(article);
@@ -65,36 +47,39 @@ function TickerItem({ article, onClick, isDuplicate = false }) {
     >
       <span className="ticker-src-badge">
         {initials}
-        {verified && <span className="ticker-verified" aria-label="Verified">✓</span>}
+        {verified && <span className="ticker-verified" aria-label={t('verifiedSource')}>✓</span>}
       </span>
-      {urgent && <span className="ticker-urgent-tag">URGENT</span>}
+      {urgent && <span className="ticker-urgent-tag">{t('urgentBadge')}</span>}
       <span className="ticker-title">{article.title}</span>
-      <span className="ticker-time">{article.timeAgo || 'just now'}</span>
+      <span className="ticker-time">{article.timeAgo}</span>
       <span className="ticker-dot-sep" aria-hidden="true">•</span>
     </span>
   );
 }
 
-export default function BreakingTicker({ articles }) {
+export default function BreakingTicker({ articles = [] }) {
+  const { effectiveLang, isNe, localizeArticle, formatNumber, t } = useLanguage();
   const [visible, setVisible] = useState(true);
   const [paused, setPaused] = useState(false);
   const [activeArticle, setActiveArticle] = useState(null);
   const scrollRef = useRef(null);
 
-  // Show top 15 breaking articles
-  const breaking = articles
-    .filter(isBreaking)
-    .slice(0, 15);
+  const breakingRaw = useMemo(() => articles.filter(isBreaking).slice(0, 15), [articles]);
+  const breaking = useMemo(
+    () => breakingRaw.map((raw) => ({ raw, localized: localizeArticle(raw) })),
+    [breakingRaw, localizeArticle]
+  );
 
   const handleArticleClick = useCallback((article) => {
-    setActiveArticle(a => (a?.id && article?.id ? a.id === article.id : a?.link === article.link) ? null : article);
+    setActiveArticle((a) => (a?.id && article?.id ? a.id === article.id : a?.link === article.link) ? null : article);
   }, []);
 
   if (!visible || breaking.length === 0) return null;
 
+  const activeLocalized = activeArticle ? localizeArticle(activeArticle) : null;
+
   return (
     <>
-      {/* ── Modern Breaking News Strip ──────────────────────── */}
       <div
         className={`breaking-ticker-bar ${paused ? 'paused' : ''}`}
         onMouseEnter={() => setPaused(true)}
@@ -105,21 +90,23 @@ export default function BreakingTicker({ articles }) {
         <div className="breaking-label">
           <span className="ticker-live-pill">
             <span className="breaking-dot" />
-            LIVE
+            {t('liveBadge')}
           </span>
         </div>
 
         <div className="breaking-scroll-wrap" ref={scrollRef}>
           <div className={`breaking-scroll-inner ${paused ? 'scroll-paused' : ''}`}>
-            {/* Duplicate for seamless loop */}
-            {[0, 1].map(pass => (
+            {[0, 1].map((pass) => (
               <span key={pass} aria-hidden={pass === 1}>
-                {breaking.map((a, i) => (
+                {breaking.map(({ raw, localized }, i) => (
                   <TickerItem
                     key={`${pass}-${i}`}
-                    article={a}
+                    article={localized}
+                    rawArticle={raw}
                     isDuplicate={pass === 1}
                     onClick={handleArticleClick}
+                    effectiveLang={effectiveLang}
+                    t={t}
                   />
                 ))}
               </span>
@@ -130,34 +117,39 @@ export default function BreakingTicker({ articles }) {
         <div className="breaking-controls">
           <button
             className={`ticker-pause-btn ${paused ? 'active' : ''}`}
-            onClick={() => setPaused(p => !p)}
-            title={paused ? 'Resume ticker' : 'Pause ticker'}
+            onClick={() => setPaused((p) => !p)}
+            title={paused ? (isNe ? 'पुनः चलाउनुहोस्' : 'Resume ticker') : (isNe ? 'रोक्नुहोस्' : 'Pause ticker')}
           >
             {paused ? '▶' : '⏸'}
           </button>
-          <span className="ticker-count">{breaking.length}</span>
+          <span className="ticker-count">{formatNumber(breaking.length)}</span>
           <button
             className="breaking-close"
             onClick={() => setVisible(false)}
-            title="Dismiss ticker"
+            title={isNe ? 'लुकाउनुहोस्' : 'Dismiss ticker'}
           >✕</button>
         </div>
       </div>
 
-      {/* ── Inline article preview on click ────────────────── */}
-      {activeArticle && (
+      {activeLocalized && (
         <div className="ticker-preview-bar">
           <div className="ticker-preview-src">
             <span className="ticker-preview-badge">
-              {srcInitials(activeArticle.source)}
-              {isSourceVerified(activeArticle.source) && ' ✓'}
+              {localizeSourceInitials(activeLocalized._rawSource || activeLocalized.source, effectiveLang)}
+              {isSourceVerified(activeLocalized._rawSource || activeLocalized.source) && ' ✓'}
             </span>
-            {activeArticle.source}
+            {activeLocalized.source}
           </div>
-          <div className="ticker-preview-title">{activeArticle.title}</div>
+          <div className="ticker-preview-title">{activeLocalized.title}</div>
           <div className="ticker-preview-actions">
-            <a href={activeArticle.link} target="_blank" rel="noopener noreferrer"
-              className="ticker-preview-btn">Read full ↗</a>
+            <a
+              href={activeLocalized.link}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="ticker-preview-btn"
+            >
+              {t('readFull')}
+            </a>
             <button className="ticker-preview-close" onClick={() => setActiveArticle(null)}>✕</button>
           </div>
         </div>

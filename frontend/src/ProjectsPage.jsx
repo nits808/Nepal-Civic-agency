@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import {
   SEED_PROJECTS,
   PROJECT_SOURCE_REGISTRY,
@@ -6,18 +6,37 @@ import {
   computeProjectStats,
   mergeProjects,
 } from './projectData.js';
+import { useLanguage } from './context/LanguageContext.jsx';
+import {
+  PROJECT_AGENCIES_NE,
+  PROJECT_PRIORITIES_NE,
+  PROJECT_SECTORS_NE,
+  SEED_PROJECTS_NE,
+} from './i18n/dictionaries.js';
+import {
+  ensurePureNepaliText,
+  localizeDistrict,
+  localizeProvince,
+} from './i18n/translator.js';
+import { toDevanagariDigits } from './i18n/formatters.js';
 
-const STATUSES = ['all','operating','construction','planning','ongoing','stalled'];
+const STATUSES = ['all', 'operating', 'construction', 'planning', 'ongoing', 'stalled'];
 
-const STATUS_META = {
-  operating:    { label:'Operating',    color:'#059669', bg:'rgba(5,150,105,0.08)' },
-  construction: { label:'Under Construction', color:'#d97706', bg:'rgba(217,119,6,0.08)' },
-  planning:     { label:'Planning',     color:'#1a6aff', bg:'rgba(26,106,255,0.08)' },
-  ongoing:      { label:'Ongoing',      color:'#7c3aed', bg:'rgba(124,58,237,0.08)' },
-  stalled:      { label:'Stalled / Delayed', color:'#dc2626', bg:'rgba(220,38,38,0.08)' },
-};
+function getStatusMeta(isNe) {
+  return {
+    operating:    { label: isNe ? 'सञ्चालनमा' : 'Operating', color: '#059669', bg: 'rgba(5,150,105,0.08)' },
+    construction: { label: isNe ? 'निर्माणाधीन' : 'Under Construction', color: '#d97706', bg: 'rgba(217,119,6,0.08)' },
+    planning:     { label: isNe ? 'योजना चरण' : 'Planning', color: '#1a6aff', bg: 'rgba(26,106,255,0.08)' },
+    ongoing:      { label: isNe ? 'प्रगतिमा' : 'Ongoing', color: '#7c3aed', bg: 'rgba(124,58,237,0.08)' },
+    stalled:      { label: isNe ? 'रोकिएको / ढिलाइ' : 'Stalled / Delayed', color: '#dc2626', bg: 'rgba(220,38,38,0.08)' },
+  };
+}
 
-const PROJECT_STOPWORDS = new Set(['nepal', 'project', 'hydropower', 'highway', 'road', 'international', 'airport', 'national', 'development', 'expansion', 'upgrade', 'phase', 'corridor', 'upper', 'lower', 'east', 'west', 'north', 'south']);
+const PROJECT_STOPWORDS = new Set([
+  'nepal', 'project', 'hydropower', 'highway', 'road', 'international', 'airport',
+  'national', 'development', 'expansion', 'upgrade', 'phase', 'corridor', 'upper',
+  'lower', 'east', 'west', 'north', 'south',
+]);
 
 function matchProjectArticles(project, articles = []) {
   if (!Array.isArray(articles) || articles.length === 0) return [];
@@ -39,16 +58,92 @@ function matchProjectArticles(project, articles = []) {
   return matched;
 }
 
+function localizeProjectBudget(budget, isNe) {
+  if (!isNe) return budget;
+  const raw = String(budget || '').trim();
+  if (!raw || raw === 'TBD') return 'तय हुन बाँकी';
+  if (raw === 'N/A') return 'लागु नहुने';
+  if (raw === 'Administrative') return 'प्रशासनिक';
+  const mUsd = raw.match(/^USD\s*([\d.]+)\s*([BM])?$/i);
+  if (mUsd) {
+    const num = toDevanagariDigits(mUsd[1]);
+    const unit = mUsd[2]?.toUpperCase() === 'B' ? 'अर्ब डलर' : mUsd[2]?.toUpperCase() === 'M' ? 'दश लाख डलर' : 'डलर';
+    return `${num} ${unit}`;
+  }
+  const mNpr = raw.match(/^NPR\s*([\d.]+)\s*([BM])?$/i);
+  if (mNpr) {
+    const num = toDevanagariDigits(mNpr[1]);
+    const unit = mNpr[2]?.toUpperCase() === 'B' ? 'अर्ब रु.' : mNpr[2]?.toUpperCase() === 'M' ? 'दश लाख रु.' : 'रु.';
+    return `${num} ${unit}`;
+  }
+  return ensurePureNepaliText(raw);
+}
+
+function localizeProject(proj, isNe) {
+  if (!isNe) return proj;
+  const neSeed = SEED_PROJECTS_NE[proj.id];
+  const locSector = PROJECT_SECTORS_NE[proj.sector] || ensurePureNepaliText(proj.sector);
+  const locPriority = PROJECT_PRIORITIES_NE[proj.priority] || ensurePureNepaliText(proj.priority);
+  const locAgency = PROJECT_AGENCIES_NE[proj.agency] || ensurePureNepaliText(proj.agency);
+  const locProvince = localizeProvince(proj.province, 'ne');
+  const locDistrict = localizeDistrict(proj.district, 'ne');
+  const locSource = proj.source === 'World Bank Projects API'
+    ? 'विश्व बैंक परियोजना एपीआई'
+    : proj.source
+      ? ensurePureNepaliText(proj.source)
+      : '';
+
+  if (neSeed) {
+    return {
+      ...proj,
+      name: neSeed.name,
+      sectorLabel: locSector,
+      priorityLabel: locPriority,
+      capacity: neSeed.capacity,
+      budget: neSeed.budget,
+      agency: locAgency,
+      provinceLabel: locProvince,
+      districtLabel: locDistrict,
+      description: neSeed.description,
+      sourceLabel: locSource,
+      startYearLabel: toDevanagariDigits(proj.startYear),
+      endYearLabel: toDevanagariDigits(proj.endYear),
+      timeline: neSeed.timeline,
+    };
+  }
+
+  return {
+    ...proj,
+    name: ensurePureNepaliText(proj.name),
+    sectorLabel: locSector,
+    priorityLabel: locPriority,
+    capacity: proj.capacity === 'TBD' ? 'तय हुन बाँकी' : ensurePureNepaliText(proj.capacity),
+    budget: localizeProjectBudget(proj.budget, true),
+    agency: locAgency,
+    provinceLabel: locProvince,
+    districtLabel: locDistrict,
+    description: ensurePureNepaliText(proj.description),
+    sourceLabel: locSource,
+    startYearLabel: toDevanagariDigits(proj.startYear),
+    endYearLabel: toDevanagariDigits(proj.endYear),
+    timeline: (Array.isArray(proj.timeline) ? proj.timeline : []).map((ev) => ({
+      date: toDevanagariDigits(ev.date),
+      text: ensurePureNepaliText(ev.text),
+    })),
+  };
+}
+
 export function ProjectsPage({ articles = [] }) {
+  const { effectiveLang, isNe, formatNumber, formatDate, localizeArticle, t } = useLanguage();
   const [projects, setProjects] = useState(SEED_PROJECTS);
   const [sourcesUsed, setSourcesUsed] = useState([]);
   const [lastSync, setLastSync] = useState(null);
   const [syncError, setSyncError] = useState(false);
   const [loadingProjects, setLoadingProjects] = useState(true);
-  const [sector,   setSector]   = useState('all');
-  const [status,   setStatus]   = useState('all');
+  const [sector, setSector] = useState('all');
+  const [status, setStatus] = useState('all');
   const [priority, setPriority] = useState('all');
-  const [search,   setSearch]   = useState('');
+  const [search, setSearch] = useState('');
   const [selected, setSelected] = useState(null);
 
   const runSync = async () => {
@@ -94,13 +189,19 @@ export function ProjectsPage({ articles = [] }) {
     return () => { active = false; };
   }, []);
 
-  const sectors = [...new Set(projects.map(p => p.sector).filter(Boolean))];
+  const sectors = [...new Set(projects.map((p) => p.sector).filter(Boolean))];
   const stats = computeProjectStats(projects);
+  const statusMeta = useMemo(() => getStatusMeta(isNe), [isNe]);
 
   const formatTotal = (value, currency) => {
-    if (!Number.isFinite(value) || value <= 0) return 'TBD';
+    if (!Number.isFinite(value) || value <= 0) return isNe ? 'तय हुन बाँकी' : 'TBD';
+    const amt = (value / 1_000_000_000).toFixed(1);
+    if (isNe) {
+      const currLabel = currency === 'USD' ? 'अर्ब डलर+' : 'अर्ब रु.+';
+      return `${toDevanagariDigits(amt)} ${currLabel}`;
+    }
     const label = currency ? `${currency} ` : '';
-    return `${label}${(value / 1_000_000_000).toFixed(1)}B+`;
+    return `${label}${amt}B+`;
   };
 
   const budgetPrimary = stats.budgetUsd > 0
@@ -110,278 +211,309 @@ export function ProjectsPage({ articles = [] }) {
     ? formatTotal(stats.budgetNpr, 'NPR')
     : null;
 
-  const hydroPipeline = stats.hydroMw > 0 ? `${Math.round(stats.hydroMw).toLocaleString()} MW` : 'TBD';
-  const roadsUnderway = stats.roadKm > 0 ? `${Math.round(stats.roadKm).toLocaleString()} km` : 'TBD';
+  const hydroPipeline = stats.hydroMw > 0
+    ? `${formatNumber(Math.round(stats.hydroMw))} ${isNe ? 'मेगावाट' : 'MW'}`
+    : (isNe ? 'तय हुन बाँकी' : 'TBD');
+  const roadsUnderway = stats.roadKm > 0
+    ? `${formatNumber(Math.round(stats.roadKm))} ${isNe ? 'कि.मि.' : 'km'}`
+    : (isNe ? 'तय हुन बाँकी' : 'TBD');
 
-  const filtered = projects.filter(p => {
+  const filtered = projects.filter((p) => {
+    const lp = localizeProject(p, isNe);
     const matchSector = sector === 'all' || p.sector === sector;
     const matchStatus = status === 'all' || p.status === status;
     const matchPriority = priority === 'all' || p.priority === priority || (!p.priority && priority === 'Standard');
-    const matchSearch = !search.trim() ||
-      p.name.toLowerCase().includes(search.toLowerCase()) ||
-      p.district.toLowerCase().includes(search.toLowerCase()) ||
-      p.province.toLowerCase().includes(search.toLowerCase());
+    const q = search.trim().toLowerCase();
+    const matchSearch = !q ||
+      p.name.toLowerCase().includes(q) ||
+      p.district.toLowerCase().includes(q) ||
+      p.province.toLowerCase().includes(q) ||
+      (lp.name || '').toLowerCase().includes(q) ||
+      (lp.districtLabel || '').toLowerCase().includes(q) ||
+      (lp.provinceLabel || '').toLowerCase().includes(q);
     return matchSector && matchStatus && matchPriority && matchSearch;
   });
 
-  const operating    = stats.operating;
-  const underConst   = stats.construction;
+  const localizedSourcesUsed = sourcesUsed.map((s) => (isNe ? ensurePureNepaliText(s) : s));
 
   return (
     <div className="page">
-      <div className="page-title">🏗️ Nepal National Projects Tracker</div>
-      <div style={{ fontSize:'0.72rem', color:'var(--text-3)', marginTop:4, display:'flex', alignItems:'center', gap:10, flexWrap:'wrap' }}>
+      <div className="page-title">🏗️ {isNe ? 'नेपाल राष्ट्रिय परियोजना अनुगमन' : 'Nepal National Projects Tracker'}</div>
+      <div style={{ fontSize: '0.72rem', color: 'var(--text-3)', marginTop: 4, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <span>
-          Sources: {PROJECT_SOURCE_REGISTRY.length} | Live sync: {sourcesUsed.length || 0}
-          {sourcesUsed.length > 0 ? ` (${sourcesUsed.join(', ')})` : ''} |{' '}
+          {isNe ? 'स्रोत:' : 'Sources:'} {formatNumber(PROJECT_SOURCE_REGISTRY.length)} | {isNe ? 'प्रत्यक्ष समक्रमण:' : 'Live sync:'} {formatNumber(sourcesUsed.length || 0)}
+          {localizedSourcesUsed.length > 0 ? ` (${localizedSourcesUsed.join(', ')})` : ''} |{' '}
           {loadingProjects
-            ? 'syncing now...'
+            ? (isNe ? 'अहिले समक्रमण हुँदैछ…' : 'syncing now...')
             : lastSync
-              ? `Last sync ${lastSync.toLocaleString()}`
-              : 'Static baseline — external sync unavailable'}
-          {syncError && articles.length > 0 ? ' · Showing live news signals below' : ''}
+              ? (isNe ? `पछिल्लो समक्रमण ${formatDate(lastSync, 'ne', { includeTime: true })}` : `Last sync ${lastSync.toLocaleString()}`)
+              : (isNe ? 'स्थिर आधारभूत विवरण — बाह्य समक्रमण उपलब्ध छैन' : 'Static baseline — external sync unavailable')}
+          {syncError && articles.length > 0 ? (isNe ? ' · तल प्रत्यक्ष समाचार संकेत देखाइएको छ' : ' · Showing live news signals below') : ''}
         </span>
         <button
           type="button"
           className="chip"
           onClick={runSync}
           disabled={loadingProjects}
-          style={{ fontSize:'0.68rem', padding:'2px 10px' }}
+          style={{ fontSize: '0.68rem', padding: '2px 10px' }}
         >
-          ↻ Refresh
+          ↻ {t('refresh')}
         </button>
       </div>
 
-      {/* Summary stats */}
       <div className="stats-row">
-        <div className="stat-card" style={{ borderTopColor:'#1a6aff' }}>
+        <div className="stat-card" style={{ borderTopColor: '#1a6aff' }}>
           <div className="stat-icon">📋</div>
-          <div className="stat-val">{stats.total}</div>
-          <div className="stat-lbl">Total Projects</div>
+          <div className="stat-val">{formatNumber(stats.total)}</div>
+          <div className="stat-lbl">{isNe ? 'कुल परियोजना' : 'Total Projects'}</div>
         </div>
-        <div className="stat-card" style={{ borderTopColor:'#059669' }}>
+        <div className="stat-card" style={{ borderTopColor: '#059669' }}>
           <div className="stat-icon">✅</div>
-          <div className="stat-val">{operating}</div>
-          <div className="stat-lbl">Operational</div>
+          <div className="stat-val">{formatNumber(stats.operating)}</div>
+          <div className="stat-lbl">{isNe ? 'सञ्चालनमा' : 'Operational'}</div>
         </div>
-        <div className="stat-card" style={{ borderTopColor:'#d97706' }}>
+        <div className="stat-card" style={{ borderTopColor: '#d97706' }}>
           <div className="stat-icon">🔨</div>
-          <div className="stat-val">{underConst}</div>
-          <div className="stat-lbl">Under Construction</div>
+          <div className="stat-val">{formatNumber(stats.construction)}</div>
+          <div className="stat-lbl">{isNe ? 'निर्माणाधीन' : 'Under Construction'}</div>
         </div>
-        <div className="stat-card" style={{ borderTopColor:'#dc2626' }}>
+        <div className="stat-card" style={{ borderTopColor: '#dc2626' }}>
           <div className="stat-icon">⚠️</div>
-          <div className="stat-val">{stats.stalled || 0}</div>
-          <div className="stat-lbl">Stalled Projects</div>
+          <div className="stat-val">{formatNumber(stats.stalled || 0)}</div>
+          <div className="stat-lbl">{isNe ? 'रोकिएका परियोजना' : 'Stalled Projects'}</div>
         </div>
-        <div className="stat-card" style={{ borderTopColor:'#DC143C' }}>
+        <div className="stat-card" style={{ borderTopColor: '#DC143C' }}>
           <div className="stat-icon">💵</div>
           <div className="stat-val">{budgetPrimary}</div>
-          <div className="stat-lbl">Total Investment</div>
+          <div className="stat-lbl">{isNe ? 'कुल लगानी' : 'Total Investment'}</div>
           {budgetSecondary && (
-            <div style={{ fontSize:'0.62rem', color:'var(--text-4)', marginTop:2 }}>
-              {budgetSecondary} tracked
+            <div style={{ fontSize: '0.62rem', color: 'var(--text-4)', marginTop: 2 }}>
+              {budgetSecondary} {isNe ? 'अभिलेखित' : 'tracked'}
             </div>
           )}
         </div>
-        <div className="stat-card" style={{ borderTopColor:'#7c3aed' }}>
+        <div className="stat-card" style={{ borderTopColor: '#7c3aed' }}>
           <div className="stat-icon">⚡</div>
           <div className="stat-val">{hydroPipeline}</div>
-          <div className="stat-lbl">Hydro Pipeline</div>
+          <div className="stat-lbl">{isNe ? 'जलविद्युत क्षमता' : 'Hydro Pipeline'}</div>
         </div>
-        <div className="stat-card" style={{ borderTopColor:'#0891b2' }}>
+        <div className="stat-card" style={{ borderTopColor: '#0891b2' }}>
           <div className="stat-icon">🛣️</div>
           <div className="stat-val">{roadsUnderway}</div>
-          <div className="stat-lbl">Roads Underway</div>
+          <div className="stat-lbl">{isNe ? 'निर्माणाधीन सडक' : 'Roads Underway'}</div>
         </div>
       </div>
 
-      {/* Filters */}
       <div className="card mb-4">
-        <div style={{ display:'flex', gap:12, flexWrap:'wrap', alignItems:'center' }}>
-          <input className="search-input" style={{ maxWidth:280, marginBottom:0 }}
-            value={search} onChange={e => setSearch(e.target.value)}
-            placeholder="🔍 Search projects, districts, provinces..."/>
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+          <input
+            className="search-input"
+            style={{ maxWidth: 280, marginBottom: 0 }}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={isNe ? '🔍 परियोजना, जिल्ला, प्रदेश खोज्नुहोस्…' : '🔍 Search projects, districts, provinces...'}
+          />
 
-          <div style={{ display:'flex', gap:5, flexWrap:'wrap' }}>
-            {['all',...sectors].map(s => (
-              <button key={s} className={`chip ${sector===s?'on':''}`}
+          <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+            {['all', ...sectors].map((s) => (
+              <button
+                key={s}
+                className={`chip ${sector === s ? 'on' : ''}`}
                 onClick={() => setSector(s)}
-                style={{ fontSize:'0.68rem', padding:'4px 10px' }}>
-                {s === 'all' ? 'All Sectors' : s}
+                style={{ fontSize: '0.68rem', padding: '4px 10px' }}
+              >
+                {s === 'all' ? (isNe ? 'सबै क्षेत्र' : 'All Sectors') : (isNe ? (PROJECT_SECTORS_NE[s] || ensurePureNepaliText(s)) : s)}
               </button>
             ))}
           </div>
 
-          <div style={{ display:'flex', gap:5, flexWrap:'wrap' }}>
-            {['all', 'National Pride', 'Strategic', 'Standard'].map(pr => (
-              <button key={pr} className={`chip ${priority===pr?'on':''}`}
+          <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+            {['all', 'National Pride', 'Strategic', 'Standard'].map((pr) => (
+              <button
+                key={pr}
+                className={`chip ${priority === pr ? 'on' : ''}`}
                 onClick={() => setPriority(pr)}
-                style={{ fontSize:'0.68rem', padding:'4px 10px', 
-                  ...(pr === 'National Pride' ? { color:'#DC143C', borderColor: priority===pr ? '#DC143C' : '#DC143C40' } : {})
-                }}>
-                {pr === 'all' ? 'All Priorities' : pr}
+                style={{
+                  fontSize: '0.68rem', padding: '4px 10px',
+                  ...(pr === 'National Pride' ? { color: '#DC143C', borderColor: priority === pr ? '#DC143C' : '#DC143C40' } : {}),
+                }}
+              >
+                {pr === 'all' ? (isNe ? 'सबै प्राथमिकता' : 'All Priorities') : (isNe ? (PROJECT_PRIORITIES_NE[pr] || pr) : pr)}
               </button>
             ))}
           </div>
 
-          <div style={{ display:'flex', gap:5, flexWrap:'wrap' }}>
-            {STATUSES.map(st => (
-              <button key={st} className={`chip ${status===st?'on':''}`}
+          <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+            {STATUSES.map((st) => (
+              <button
+                key={st}
+                className={`chip ${status === st ? 'on' : ''}`}
                 onClick={() => setStatus(st)}
                 style={{
-                  fontSize:'0.68rem', padding:'4px 10px',
-                  ...(status===st && st !== 'all'
-                    ? { background: STATUS_META[st]?.bg, color: STATUS_META[st]?.color, borderColor: STATUS_META[st]?.color + '55' }
-                    : {}
-                  )
-                }}>
-                {st === 'all' ? 'All Status' : STATUS_META[st]?.label || st}
+                  fontSize: '0.68rem', padding: '4px 10px',
+                  ...(status === st && st !== 'all'
+                    ? { background: statusMeta[st]?.bg, color: statusMeta[st]?.color, borderColor: `${statusMeta[st]?.color}55` }
+                    : {}),
+                }}
+              >
+                {st === 'all' ? (isNe ? 'सबै अवस्था' : 'All Status') : statusMeta[st]?.label || st}
               </button>
             ))}
           </div>
         </div>
       </div>
 
-      {/* Projects grid */}
       <div className="projects-grid">
-        {filtered.map(proj => {
-          const sm     = STATUS_META[proj.status] || STATUS_META.ongoing;
-          const isOpen = selected === proj.id;
+        {filtered.map((rawProj) => {
+          const proj = localizeProject(rawProj, isNe);
+          const sm = statusMeta[rawProj.status] || statusMeta.ongoing;
+          const isOpen = selected === rawProj.id;
           const timeline = Array.isArray(proj.timeline) ? proj.timeline : [];
-          const relatedNews = matchProjectArticles(proj, articles);
+          const relatedNews = matchProjectArticles(rawProj, articles).map((a) => localizeArticle(a));
+          const provShort = isNe
+            ? (proj.provinceLabel || localizeProvince(rawProj.province, 'ne'))
+            : rawProj.province.replace('Province No. ', 'P');
 
           return (
-            <div key={proj.id} className="card"
-              style={{ borderTop:`3px solid ${sm.color}`, cursor:'pointer', transition:'all 0.2s' }}
-              onClick={() => setSelected(isOpen ? null : proj.id)}>
-
-              {/* Header */}
-              <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:10 }}>
-                <div style={{ flex:1, minWidth:0, paddingRight:8 }}>
-                  <div style={{ fontWeight:800, fontSize:'0.85rem', color:'var(--text-1)', lineHeight:1.4, marginBottom:4 }}>
+            <div
+              key={rawProj.id}
+              className="card"
+              style={{ borderTop: `3px solid ${sm.color}`, cursor: 'pointer', transition: 'all 0.2s' }}
+              onClick={() => setSelected(isOpen ? null : rawProj.id)}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 10 }}>
+                <div style={{ flex: 1, minWidth: 0, paddingRight: 8 }}>
+                  <div style={{ fontWeight: 800, fontSize: '0.85rem', color: 'var(--text-1)', lineHeight: 1.4, marginBottom: 4 }}>
                     {proj.name}
                   </div>
-                  <div style={{ display:'flex', gap:6, flexWrap:'wrap' }}>
-                    <span style={{ fontSize:'0.62rem', fontWeight:700, padding:'2px 7px', borderRadius:8,
-                      background:sm.bg, color:sm.color, border:`1px solid ${sm.color}30` }}>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    <span style={{
+                      fontSize: '0.62rem', fontWeight: 700, padding: '2px 7px', borderRadius: 8,
+                      background: sm.bg, color: sm.color, border: `1px solid ${sm.color}30`,
+                    }}>
                       ● {sm.label}
                     </span>
-                    <span style={{ fontSize:'0.62rem', color:'var(--text-4)', padding:'2px 6px',
-                      background:'var(--bg-raised)', borderRadius:6, border:'1px solid var(--border)' }}>
-                      {proj.sector}
+                    <span style={{
+                      fontSize: '0.62rem', color: 'var(--text-4)', padding: '2px 6px',
+                      background: 'var(--bg-raised)', borderRadius: 6, border: '1px solid var(--border)',
+                    }}>
+                      {proj.sectorLabel || proj.sector}
                     </span>
-                    {proj.priority === 'National Pride' && (
-                      <span style={{ fontSize:'0.62rem', fontWeight:700, padding:'2px 6px',
-                        background:'linear-gradient(90deg, #DC143C15, #1a6aff15)', color:'#DC143C', 
-                        borderRadius:6, border:'1px solid #DC143C40' }}>
-                        🇳🇵 National Pride
+                    {rawProj.priority === 'National Pride' && (
+                      <span style={{
+                        fontSize: '0.62rem', fontWeight: 700, padding: '2px 6px',
+                        background: 'linear-gradient(90deg, #DC143C15, #1a6aff15)', color: '#DC143C',
+                        borderRadius: 6, border: '1px solid #DC143C40',
+                      }}>
+                        🇳🇵 {isNe ? 'राष्ट्रिय गौरव' : 'National Pride'}
                       </span>
                     )}
                     {relatedNews.length > 0 && (
-                      <span style={{ fontSize:'0.62rem', fontWeight:700, padding:'2px 6px',
-                        background:'rgba(16,185,129,0.12)', color:'#10b981',
-                        borderRadius:6, border:'1px solid rgba(16,185,129,0.35)' }}>
-                        📰 {relatedNews.length} live {relatedNews.length === 1 ? 'update' : 'updates'}
+                      <span style={{
+                        fontSize: '0.62rem', fontWeight: 700, padding: '2px 6px',
+                        background: 'rgba(16,185,129,0.12)', color: '#10b981',
+                        borderRadius: 6, border: '1px solid rgba(16,185,129,0.35)',
+                      }}>
+                        📰 {formatNumber(relatedNews.length)} {isNe ? 'प्रत्यक्ष अद्यावधिक' : `live ${relatedNews.length === 1 ? 'update' : 'updates'}`}
                       </span>
                     )}
-                    {proj.source === 'World Bank Projects API' && (
-                      <span style={{ fontSize:'0.62rem', fontWeight:700, padding:'2px 6px',
-                        background:'rgba(59,130,246,0.12)', color:'#3b82f6',
-                        borderRadius:6, border:'1px solid rgba(59,130,246,0.35)' }}>
-                        ● Live WB
+                    {rawProj.source === 'World Bank Projects API' && (
+                      <span style={{
+                        fontSize: '0.62rem', fontWeight: 700, padding: '2px 6px',
+                        background: 'rgba(59,130,246,0.12)', color: '#3b82f6',
+                        borderRadius: 6, border: '1px solid rgba(59,130,246,0.35)',
+                      }}>
+                        ● {isNe ? 'प्रत्यक्ष विश्व बैंक' : 'Live WB'}
                       </span>
                     )}
                   </div>
                 </div>
-                <div style={{ textAlign:'right', flexShrink:0 }}>
-                  <div style={{ fontWeight:900, fontSize:'1rem', color:'var(--crimson)' }}>{proj.budget}</div>
-                  <div style={{ fontSize:'0.6rem', color:'var(--text-4)' }}>Budget</div>
+                <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                  <div style={{ fontWeight: 900, fontSize: '1rem', color: 'var(--crimson)' }}>{proj.budget}</div>
+                  <div style={{ fontSize: '0.6rem', color: 'var(--text-4)' }}>{isNe ? 'बजेट' : 'Budget'}</div>
                 </div>
               </div>
 
-              {/* Details row */}
-              <div style={{ display:'flex', gap:16, fontSize:'0.7rem', color:'var(--text-3)', marginBottom:10 }}>
-                <span>📍 {proj.district}</span>
+              <div style={{ display: 'flex', gap: 16, fontSize: '0.7rem', color: 'var(--text-3)', marginBottom: 10, flexWrap: 'wrap' }}>
+                <span>📍 {proj.districtLabel || proj.district}</span>
                 <span>🏛️ {proj.agency}</span>
-                <span>📅 {proj.startYear}-{proj.endYear}</span>
+                <span>📅 {proj.startYearLabel || proj.startYear}-{proj.endYearLabel || proj.endYear}</span>
               </div>
 
-              {/* Progress bar */}
-              <div style={{ marginBottom:8 }}>
-                <div style={{ display:'flex', justifyContent:'space-between', fontSize:'0.68rem', marginBottom:4 }}>
-                  <span style={{ color:'var(--text-3)' }}>Progress</span>
-                  <span style={{ fontWeight:800, color:sm.color }}>{proj.spent}%</span>
+              <div style={{ marginBottom: 8 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.68rem', marginBottom: 4 }}>
+                  <span style={{ color: 'var(--text-3)' }}>{isNe ? 'प्रगति' : 'Progress'}</span>
+                  <span style={{ fontWeight: 800, color: sm.color }}>{formatNumber(proj.spent)}%</span>
                 </div>
-                <div style={{ height:7, background:'var(--bg-raised)', borderRadius:4, overflow:'hidden' }}>
+                <div style={{ height: 7, background: 'var(--bg-raised)', borderRadius: 4, overflow: 'hidden' }}>
                   <div style={{
-                    height:'100%', borderRadius:4, transition:'width 1.2s',
-                    width:`${proj.spent}%`,
+                    height: '100%', borderRadius: 4, transition: 'width 1.2s',
+                    width: `${proj.spent}%`,
                     background: proj.spent >= 90 ? '#059669'
-                               : proj.spent >= 50 ? sm.color
-                               : `linear-gradient(90deg,${sm.color},${sm.color}99)`,
-                  }}/>
+                      : proj.spent >= 50 ? sm.color
+                      : `linear-gradient(90deg,${sm.color},${sm.color}99)`,
+                  }} />
                 </div>
               </div>
 
-              {/* Capacity */}
-              <div style={{ fontSize:'0.72rem', color:'var(--text-3)', marginBottom: isOpen ? 10 : 0 }}>
-                <strong style={{ color:'var(--text-2)' }}>Capacity:</strong> {proj.capacity} &nbsp;|&nbsp;
-                <strong style={{ color:'var(--text-2)' }}>Province:</strong> {proj.province.replace('Province No. ','P')}
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-3)', marginBottom: isOpen ? 10 : 0 }}>
+                <strong style={{ color: 'var(--text-2)' }}>{isNe ? 'क्षमता:' : 'Capacity:'}</strong> {proj.capacity} &nbsp;|&nbsp;
+                <strong style={{ color: 'var(--text-2)' }}>{isNe ? 'प्रदेश:' : 'Province:'}</strong> {provShort}
               </div>
 
-              {/* Expanded view */}
               {isOpen && (
-                <div style={{
-                  marginTop:10, paddingTop:10,
-                  borderTop:'1px solid var(--border)',
-                  animation: 'msgIn 0.2s ease',
-                }}>
-                  <div style={{ fontSize:'0.78rem', color:'var(--text-2)', lineHeight:1.7, marginBottom:8 }}>
+                <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border)', animation: 'msgIn 0.2s ease' }}>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-2)', lineHeight: 1.7, marginBottom: 8 }}>
                     {proj.description}
                   </div>
-                  {proj.source && (
-                    <div style={{ fontSize:'0.68rem', color:'var(--text-3)', marginBottom:8 }}>
-                      Source: {proj.source}
-                      {proj.url && (
+                  {rawProj.source && (
+                    <div style={{ fontSize: '0.68rem', color: 'var(--text-3)', marginBottom: 8 }}>
+                      {isNe ? 'स्रोत:' : 'Source:'} {proj.sourceLabel || proj.source}
+                      {rawProj.url && (
                         <>
                           {' '}·{' '}
-                          <a href={proj.url} target="_blank" rel="noopener noreferrer"
+                          <a
+                            href={rawProj.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
                             onClick={(e) => e.stopPropagation()}
-                            style={{ color:'#3b82f6', textDecoration:'none', fontWeight:600 }}>
-                            Official page ↗
+                            style={{ color: '#3b82f6', textDecoration: 'none', fontWeight: 600 }}
+                          >
+                            {isNe ? 'आधिकारिक पृष्ठ ↗' : 'Official page ↗'}
                           </a>
                         </>
                       )}
                     </div>
                   )}
                   <div style={{
-                    padding:'10px 12px', background:sm.bg,
-                    borderRadius:8, borderLeft:`3px solid ${sm.color}`,
-                    fontSize:'0.75rem', color:'var(--text-2)', lineHeight:1.7,
+                    padding: '10px 12px', background: sm.bg,
+                    borderRadius: 8, borderLeft: `3px solid ${sm.color}`,
+                    fontSize: '0.75rem', color: 'var(--text-2)', lineHeight: 1.7,
                   }}>
-                    <strong style={{ color:sm.color, marginBottom:6, display:'block' }}>📅 Progress Timeline:</strong>
+                    <strong style={{ color: sm.color, marginBottom: 6, display: 'block' }}>
+                      📅 {isNe ? 'प्रगति समयरेखा:' : 'Progress Timeline:'}
+                    </strong>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                       {timeline.length ? timeline.map((event, idx) => (
-                          <div key={idx} style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-                            <span style={{ fontWeight: 800, color: 'var(--text-3)', fontSize: '0.65rem', padding: '1px 4px', background: 'var(--bg-surface)', borderRadius: 4, flexShrink: 0 }}>
-                              {event.date}
-                            </span>
-                            <span style={{ color: idx === 0 ? 'var(--text-1)' : 'var(--text-3)', fontWeight: idx === 0 ? 600 : 400 }}>
-                              {event.text}
-                            </span>
-                          </div>
-                        )) : (
-                          <div style={{ fontSize:'0.68rem', color:'var(--text-4)' }}>
-                            No timeline updates yet.
-                          </div>
-                        )}
+                        <div key={idx} style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+                          <span style={{ fontWeight: 800, color: 'var(--text-3)', fontSize: '0.65rem', padding: '1px 4px', background: 'var(--bg-surface)', borderRadius: 4, flexShrink: 0 }}>
+                            {event.date}
+                          </span>
+                          <span style={{ color: idx === 0 ? 'var(--text-1)' : 'var(--text-3)', fontWeight: idx === 0 ? 600 : 400 }}>
+                            {event.text}
+                          </span>
+                        </div>
+                      )) : (
+                        <div style={{ fontSize: '0.68rem', color: 'var(--text-4)' }}>
+                          {isNe ? 'अहिलेसम्म समयरेखा अद्यावधिक उपलब्ध छैन।' : 'No timeline updates yet.'}
+                        </div>
+                      )}
                     </div>
                   </div>
                   {relatedNews.length > 0 && (
                     <div style={{ marginTop: 10, paddingTop: 8, borderTop: '1px dashed var(--border)' }}>
                       <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-2)', marginBottom: 4 }}>
-                        📰 Live Related Coverage ({relatedNews.length})
+                        📰 {isNe ? `प्रत्यक्ष सम्बन्धित समाचार (${formatNumber(relatedNews.length)})` : `Live Related Coverage (${relatedNews.length})`}
                       </div>
                       {relatedNews.map((a) => (
                         <a
@@ -400,8 +532,8 @@ export function ProjectsPage({ articles = [] }) {
                 </div>
               )}
 
-              <div style={{ fontSize:'0.65rem', color:'var(--text-4)', marginTop:8, textAlign:'right' }}>
-                {isOpen ? 'Less' : 'More details'}
+              <div style={{ fontSize: '0.65rem', color: 'var(--text-4)', marginTop: 8, textAlign: 'right' }}>
+                {isOpen ? (isNe ? 'कम देखाउनुहोस्' : 'Less') : (isNe ? 'थप विवरण' : 'More details')}
               </div>
             </div>
           );
@@ -409,10 +541,10 @@ export function ProjectsPage({ articles = [] }) {
       </div>
 
       {filtered.length === 0 && (
-        <div style={{ textAlign:'center', padding:'60px 20px', color:'var(--text-4)' }}>
-          <div style={{ fontSize:'2rem', marginBottom:8 }}>🔍</div>
-          <div style={{ fontWeight:600 }}>No projects match your filter</div>
-          <div style={{ fontSize:'0.8rem', marginTop:4 }}>Try clearing filters</div>
+        <div style={{ textAlign: 'center', padding: '60px 20px', color: 'var(--text-4)' }}>
+          <div style={{ fontSize: '2rem', marginBottom: 8 }}>🔍</div>
+          <div style={{ fontWeight: 600 }}>{isNe ? 'तपाईंको फिल्टरसँग मिल्ने परियोजना भेटिएन' : 'No projects match your filter'}</div>
+          <div style={{ fontSize: '0.8rem', marginTop: 4 }}>{isNe ? 'फिल्टर सफा गरी पुनः हेर्नुहोस्' : 'Try clearing filters'}</div>
         </div>
       )}
     </div>

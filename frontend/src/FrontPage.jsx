@@ -4,26 +4,28 @@ import { clusterArticles, buildArticleClusterLookup } from './utils/clustering.j
 import { generateNewsroomArticle } from './utils/newsroomEngine.js';
 import { useModal } from './ModalContext.jsx';
 import FeedPostCard from './components/FeedPostCard.jsx';
+import { useLanguage, LanguageToggle } from './context/LanguageContext.jsx';
+import { localizeCategory, localizeProvince } from './i18n/translator.js';
 
 const LIKES_KEY = 'ncig_feed_likes_v1';
 const SAVES_KEY = 'ncig_feed_bookmarks_v1';
 const PAGE_STEP = 20;
 
-const FEED_CATS = [
-  { id: 'all',            label: 'For You',        icon: '✨' },
-  { id: 'saved',          label: 'Saved',          icon: '🔖' },
-  { id: 'disaster',       label: 'Disaster',       icon: CAT_ICONS.disaster },
-  { id: 'politics',       label: 'Politics',       icon: CAT_ICONS.politics },
-  { id: 'economy',        label: 'Economy',        icon: CAT_ICONS.economy },
-  { id: 'infrastructure', label: 'Infrastructure', icon: CAT_ICONS.infrastructure },
-  { id: 'law',            label: 'Law & Courts',   icon: CAT_ICONS.law },
-  { id: 'health',         label: 'Health',         icon: CAT_ICONS.health },
-  { id: 'education',      label: 'Education',      icon: CAT_ICONS.education },
-  { id: 'technology',     label: 'Technology',     icon: CAT_ICONS.technology },
-  { id: 'environment',    label: 'Environment',    icon: CAT_ICONS.environment },
-  { id: 'tourism',        label: 'Tourism',        icon: CAT_ICONS.tourism },
-  { id: 'sports',         label: 'Sports',         icon: CAT_ICONS.sports },
-  { id: 'international',  label: 'International',  icon: CAT_ICONS.international },
+const FEED_CAT_IDS = [
+  { id: 'all',            icon: '✨' },
+  { id: 'saved',          icon: '🔖' },
+  { id: 'disaster',       icon: CAT_ICONS.disaster },
+  { id: 'politics',       icon: CAT_ICONS.politics },
+  { id: 'economy',        icon: CAT_ICONS.economy },
+  { id: 'infrastructure', icon: CAT_ICONS.infrastructure },
+  { id: 'law',            icon: CAT_ICONS.law },
+  { id: 'health',         icon: CAT_ICONS.health },
+  { id: 'education',      icon: CAT_ICONS.education },
+  { id: 'technology',     icon: CAT_ICONS.technology },
+  { id: 'environment',    icon: CAT_ICONS.environment },
+  { id: 'tourism',        icon: CAT_ICONS.tourism },
+  { id: 'sports',         icon: CAT_ICONS.sports },
+  { id: 'international',  icon: CAT_ICONS.international },
 ];
 
 function readIdSet(key) {
@@ -65,9 +67,10 @@ function FeedSkeleton() {
 
 export default function FrontPage({ articles = [], loading, setPage, backendOnline }) {
   const { openModal } = useModal();
+  const { effectiveLang, isNe, setLang, t, formatNumber, localizeArticle, localizeArticles } = useLanguage();
   const [activeCat, setActiveCat] = useState('all');
   const [province, setProvince] = useState('all');
-  const [sortBy, setSortBy] = useState('latest'); // latest | trending
+  const [sortBy, setSortBy] = useState('latest');
   const [search, setSearch] = useState('');
   const [visibleCount, setVisibleCount] = useState(PAGE_STEP);
   const [likedIds, setLikedIds] = useState(() => readIdSet(LIKES_KEY));
@@ -99,14 +102,36 @@ export default function FrontPage({ articles = [], loading, setPage, backendOnli
     });
   }, []);
 
+  const localizedArticles = useMemo(
+    () => localizeArticles(articles),
+    [articles, localizeArticles]
+  );
+
   const clusters = useMemo(() => clusterArticles(articles, { threshold: 0.32, maxItems: 350 }), [articles]);
   const clusterLookup = useMemo(() => buildArticleClusterLookup(clusters), [clusters]);
-  const dispatch = useMemo(() => generateNewsroomArticle(articles, { edition: 'all', windowHours: 48, lang: 'en' }), [articles]);
+  const dispatch = useMemo(
+    () => generateNewsroomArticle(localizedArticles, { edition: 'all', windowHours: 48, lang: effectiveLang }),
+    [localizedArticles, effectiveLang]
+  );
 
   const disasterAlerts = useMemo(
-    () => articles.filter((a) => a.category === 'disaster').slice(0, 4),
-    [articles]
+    () => articles.filter((a) => a.category === 'disaster').slice(0, 4).map((a) => ({
+      raw: a,
+      localized: localizeArticle(a),
+    })),
+    [articles, localizeArticle]
   );
+
+  const feedCats = useMemo(() => (
+    FEED_CAT_IDS.map((c) => ({
+      ...c,
+      label: c.id === 'all'
+        ? t('forYou')
+        : c.id === 'saved'
+          ? t('saved')
+          : localizeCategory(c.id, effectiveLang),
+    }))
+  ), [effectiveLang, t]);
 
   const filteredPosts = useMemo(() => {
     let list = articles;
@@ -120,11 +145,12 @@ export default function FrontPage({ articles = [], loading, setPage, backendOnli
     }
     const q = search.trim().toLowerCase();
     if (q) {
-      list = list.filter((a) =>
-        `${a.title || ''} ${a.description || ''} ${a.source || ''} ${a.district || ''} ${a.province || ''}`
+      list = list.filter((a) => {
+        const locA = localizeArticle(a);
+        return `${a.title || ''} ${a.description || ''} ${a.source || ''} ${a.district || ''} ${a.province || ''} ${locA.title || ''} ${locA.description || ''} ${locA.source || ''} ${locA.district || ''} ${locA.province || ''}`
           .toLowerCase()
-          .includes(q)
-      );
+          .includes(q);
+      });
     }
     if (sortBy === 'trending') {
       list = [...list].sort((a, b) => {
@@ -134,44 +160,44 @@ export default function FrontPage({ articles = [], loading, setPage, backendOnli
       });
     }
     return list;
-  }, [articles, activeCat, province, search, sortBy, savedIds, clusterLookup]);
+  }, [articles, activeCat, province, search, sortBy, savedIds, clusterLookup, localizeArticle]);
 
   const shownPosts = filteredPosts.slice(0, visibleCount);
   const remaining = Math.max(0, filteredPosts.length - shownPosts.length);
 
-  const openNewsroomBrief = (preferredLang = 'en') => {
-    window.history.replaceState(null, '', `#/analytics?tab=newsroom&lang=${preferredLang}`);
+  const openNewsroomBrief = (preferredLang = effectiveLang) => {
+    setLang(preferredLang);
+    window.history.replaceState(null, '', `#/analytics?tab=newsroom&lang=${encodeURIComponent(preferredLang)}`);
     setPage('analytics');
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   return (
     <div className="frontpage-wrapper">
-      {/* Sticky Header */}
       <header className="front-header">
         <div className="front-logo">
-          <img className="logo-flag" src="/nepal-flag.svg" alt="Nepal Flag" />
+          <img className="logo-flag" src="/nepal-flag.svg" alt={isNe ? 'नेपालको झण्डा' : 'Nepal Flag'} />
           <div className="logo-title">
-            <span className="logo-main">Nepal Civic Intelligence</span>
-            <span className="logo-sub">Live Civic News Feed</span>
+            <span className="logo-main">{t('frontTitle')}</span>
+            <span className="logo-sub">{t('frontSub')}</span>
           </div>
         </div>
         <div className="front-actions">
+          <LanguageToggle />
           {backendOnline !== undefined && (
             <div className={`backend-badge ${backendOnline ? 'backend-online' : 'backend-offline'}`}>
               <span className={`conn-dot ${backendOnline ? 'ok' : 'error'}`} />
-              {backendOnline ? 'Live API' : 'RSS Mode'}
+              {backendOnline ? t('liveApi') : t('rssMode')}
             </div>
           )}
           <button type="button" className="enter-btn" onClick={() => setPage('dashboard')}>
-            Dashboards &rarr;
+            {t('dashboardsBtn')}
           </button>
         </div>
       </header>
 
-      {/* Mobile/Tablet horizontal scrollable category bar */}
-      <div className="fb-mobile-cats" role="tablist" aria-label="Feed categories">
-        {FEED_CATS.map((c) => (
+      <div className="fb-mobile-cats" role="tablist" aria-label={t('feedChannels')}>
+        {feedCats.map((c) => (
           <button
             key={c.id}
             type="button"
@@ -181,19 +207,17 @@ export default function FrontPage({ articles = [], loading, setPage, backendOnli
             onClick={() => setActiveCat(c.id)}
           >
             <span>{c.icon}</span>
-            <span>{c.id === 'saved' ? `Saved (${savedIds.size})` : c.label}</span>
+            <span>{c.id === 'saved' ? `${c.label} (${formatNumber(savedIds.size)})` : c.label}</span>
           </button>
         ))}
       </div>
 
-      {/* 3-Column Facebook-Style Layout */}
       <main className="fb-feed-shell">
-        {/* Left Sticky Rail (Desktop >= 1024px) */}
-        <aside className="fb-left-rail" aria-label="Feed filters">
+        <aside className="fb-left-rail" aria-label={t('feedChannels')}>
           <div className="fb-rail-card">
-            <div className="fb-rail-title">Feed Channels</div>
+            <div className="fb-rail-title">{t('feedChannels')}</div>
             <nav className="fb-rail-nav">
-              {FEED_CATS.map((c) => {
+              {feedCats.map((c) => {
                 const clr = CAT_COLORS[c.id] || '#1a6aff';
                 return (
                   <button
@@ -206,7 +230,7 @@ export default function FrontPage({ articles = [], loading, setPage, backendOnli
                     <span className="fb-rail-ico">{c.icon}</span>
                     <span>{c.label}</span>
                     {c.id === 'saved' && (
-                      <span className="fb-rail-count">{savedIds.size}</span>
+                      <span className="fb-rail-count">{formatNumber(savedIds.size)}</span>
                     )}
                   </button>
                 );
@@ -215,9 +239,7 @@ export default function FrontPage({ articles = [], loading, setPage, backendOnli
           </div>
         </aside>
 
-        {/* Center Feed Stream */}
-        <section className="fb-center-stream" aria-label="Live news posts">
-          {/* Feed Control Bar */}
+        <section className="fb-center-stream" aria-label={t('frontSub')}>
           <div className="fb-control-bar">
             <div className="fb-search-row">
               <span aria-hidden="true">🔍</span>
@@ -225,63 +247,70 @@ export default function FrontPage({ articles = [], loading, setPage, backendOnli
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search Nepal news, topics, sources, districts…"
-                aria-label="Search feed posts"
+                placeholder={t('searchFeedPlaceholder')}
+                aria-label={t('searchFeedPlaceholder')}
               />
               {search && (
-                <button type="button" className="fb-clear-btn" onClick={() => setSearch('')} aria-label="Clear search">
+                <button type="button" className="fb-clear-btn" onClick={() => setSearch('')} aria-label={t('close')}>
                   ✕
                 </button>
               )}
             </div>
             <div className="fb-filter-row">
-              <div className="fb-sort-group" role="group" aria-label="Sort posts">
+              <div className="fb-sort-group" role="group" aria-label={isNe ? 'क्रमबद्ध गर्नुहोस्' : 'Sort posts'}>
                 <button
                   type="button"
                   className={`chip ${sortBy === 'latest' ? 'on' : ''}`}
                   onClick={() => setSortBy('latest')}
                 >
-                  🕒 Latest
+                  🕒 {t('latest')}
                 </button>
                 <button
                   type="button"
                   className={`chip ${sortBy === 'trending' ? 'on' : ''}`}
                   onClick={() => setSortBy('trending')}
                 >
-                  🔥 Trending
+                  🔥 {t('trending')}
                 </button>
               </div>
               <select
                 className="fb-prov-select"
                 value={province}
                 onChange={(e) => setProvince(e.target.value)}
-                aria-label="Filter by province"
+                aria-label={t('allProvinces')}
               >
-                <option value="all">All Provinces</option>
+                <option value="all">{t('allProvinces')}</option>
                 {PROVINCES.map((p) => (
-                  <option key={p.code} value={p.name}>{p.name}</option>
+                  <option key={p.code} value={p.name}>
+                    {localizeProvince(p.name, effectiveLang)}
+                  </option>
                 ))}
               </select>
               <span className="fb-count-pill">
-                {loading ? 'Loading…' : `${filteredPosts.length} posts`}
+                {loading ? t('loading') : `${formatNumber(filteredPosts.length)} ${t('posts')}`}
               </span>
             </div>
           </div>
 
-          {/* Mobile Flagship Newsroom Teaser */}
           {!loading && !dispatch.empty && (
-            <div className="fb-newsroom-banner fb-mobile-only-banner" onClick={() => openNewsroomBrief('en')} role="button" tabIndex={0}
-              onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && openNewsroomBrief('en')}>
-              <div className="fb-nr-kicker">📰 DAILY BRIEFING · EN / नेपाली</div>
+            <div
+              className="fb-newsroom-banner fb-mobile-only-banner"
+              onClick={() => openNewsroomBrief(effectiveLang)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && openNewsroomBrief(effectiveLang)}
+            >
+              <div className="fb-nr-kicker">
+                {isNe ? '📰 दैनिक संक्षेप · नागरिक संस्करण' : '📰 DAILY BRIEFING · EN / नेपाली'}
+              </div>
               <div className="fb-nr-head">{dispatch.headline}</div>
               {dispatch.leadStory?.headline && (
                 <div className="fb-nr-sub">{dispatch.leadStory.headline}</div>
               )}
-              <div className="fb-nr-cta">Read Daily Briefing &rarr;</div>
+              <div className="fb-nr-cta">{t('readDailyBriefing')}</div>
             </div>
           )}
 
-          {/* Post List */}
           {loading ? (
             <>
               <FeedSkeleton />
@@ -294,12 +323,10 @@ export default function FrontPage({ articles = [], loading, setPage, backendOnli
                 {activeCat === 'saved' ? '🔖' : '🔎'}
               </div>
               <div style={{ fontWeight: 700, marginBottom: 4 }}>
-                {activeCat === 'saved' ? 'No saved posts yet' : 'No matching posts found'}
+                {activeCat === 'saved' ? t('noSavedPosts') : t('noMatchingPosts')}
               </div>
               <div style={{ fontSize: '0.84rem', color: 'var(--text-3)' }}>
-                {activeCat === 'saved'
-                  ? 'Tap Save on any article to bookmark it for later reading.'
-                  : 'Try clearing your search or choosing another category.'}
+                {activeCat === 'saved' ? t('savedHint') : t('searchHint')}
               </div>
             </div>
           ) : (
@@ -322,78 +349,80 @@ export default function FrontPage({ articles = [], loading, setPage, backendOnli
                   className="fb-load-more-btn"
                   onClick={() => setVisibleCount((c) => c + PAGE_STEP)}
                 >
-                  Load {Math.min(PAGE_STEP, remaining)} more posts ({remaining} remaining)
+                  {t('loadMore', { n: Math.min(PAGE_STEP, remaining), rem: remaining })}
                 </button>
               )}
             </>
           )}
         </section>
 
-        {/* Right Sticky Rail (Desktop >= 1024px) */}
-        <aside className="fb-right-rail" aria-label="Highlights and shortcuts">
-          {/* Flagship Newsroom Article Teaser */}
+        <aside className="fb-right-rail" aria-label={t('exploreIntelligence')}>
           {!loading && !dispatch.empty && (
             <div className="fb-rail-card fb-newsroom-rail">
               <div className="fb-nr-masthead">
-                <span>TODAY&apos;S BRIEFING</span>
-                <span>{dispatch.meta.readMinutes} min</span>
+                <span>{t('todaysBriefing')}</span>
+                <span>{formatNumber(dispatch.meta.readMinutes)} {isNe ? 'मिनेट' : 'min'}</span>
               </div>
               <h4 className="fb-nr-title">{dispatch.headline}</h4>
               <ul className="fb-nr-bullets">
                 {dispatch.leadStory?.headline && (
                   <li>{dispatch.leadStory.headline}</li>
                 )}
-                {dispatch.takeaways.slice(0, 2).map((t, i) => (
-                  <li key={i}>{t.text}</li>
+                {dispatch.takeaways.slice(0, 2).map((item, i) => (
+                  <li key={i}>{item.text}</li>
                 ))}
               </ul>
               <p className="fb-nr-meta">
-                {dispatch.meta.sourcesCount} verified outlets · {dispatch.meta.articlesScanned} reports
+                {isNe
+                  ? `${formatNumber(dispatch.meta.sourcesCount)} प्रमाणित स्रोत · ${formatNumber(dispatch.meta.articlesScanned)} रिपोर्ट`
+                  : `${dispatch.meta.sourcesCount} verified outlets · ${dispatch.meta.articlesScanned} reports`}
               </p>
               <div className="fb-nr-actions">
-                <button type="button" className="btn btn-primary" style={{ flex: 1 }} onClick={() => openNewsroomBrief('en')}>
-                  Read Brief →
+                <button type="button" className="btn btn-primary" style={{ flex: 1 }} onClick={() => openNewsroomBrief(effectiveLang)}>
+                  {t('readBrief')}
                 </button>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => openNewsroomBrief('ne')}
-                  title="Read in Nepali"
-                >
-                  नेपाली
-                </button>
+                {!isNe && (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => openNewsroomBrief('ne')}
+                    title="Read in Nepali"
+                  >
+                    नेपाली
+                  </button>
+                )}
               </div>
             </div>
           )}
 
-          {/* Active Disaster Alerts */}
           {disasterAlerts.length > 0 && (
             <div className="fb-rail-card" style={{ borderTop: '3px solid #ef4444' }}>
-              <div className="fb-rail-title" style={{ color: '#ef4444' }}>🚨 Disaster Alerts</div>
+              <div className="fb-rail-title" style={{ color: '#ef4444' }}>{t('disasterAlerts')}</div>
               <div className="fb-alert-list">
-                {disasterAlerts.map((a) => (
+                {disasterAlerts.map(({ raw, localized }) => (
                   <button
-                    key={a.id}
+                    key={raw.id}
                     type="button"
                     className="fb-alert-item"
-                    onClick={() => openModal(a)}
+                    onClick={() => openModal(raw)}
                   >
-                    <span className="fb-alert-title">{a.title}</span>
-                    <span className="fb-alert-meta">{a.source} · {a.timeAgo}</span>
+                    <span className="fb-alert-title">{localized.title}</span>
+                    <span className="fb-alert-meta">{localized.source} · {localized.timeAgo}</span>
                   </button>
                 ))}
               </div>
             </div>
           )}
 
-          {/* Quick Module Links */}
           <div className="fb-rail-card">
-            <div className="fb-rail-title">Explore Intelligence</div>
+            <div className="fb-rail-title">{t('exploreIntelligence')}</div>
             <div className="fb-quick-links">
-              <button type="button" onClick={() => setPage('map')}>🗺️ Nepal Map</button>
-              <button type="button" onClick={() => setPage('projects')}>🏗️ Projects Tracker</button>
-              <button type="button" onClick={() => { window.history.replaceState(null, '', '#/explorer?tab=cases'); setPage('explorer'); }}>⚖️ Investigated Cases</button>
-              <button type="button" onClick={() => setPage('sentiment')}>🧠 Mood Index</button>
+              <button type="button" onClick={() => setPage('map')}>🗺️ {t('nav.map')}</button>
+              <button type="button" onClick={() => setPage('projects')}>🏗️ {t('nav.projects')}</button>
+              <button type="button" onClick={() => { window.history.replaceState(null, '', `#/explorer?tab=cases&lang=${encodeURIComponent(effectiveLang)}`); setPage('explorer'); }}>
+                {t('investigatedCases')}
+              </button>
+              <button type="button" onClick={() => setPage('sentiment')}>{t('moodIndex')}</button>
             </div>
           </div>
         </aside>

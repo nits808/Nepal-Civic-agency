@@ -1,4 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { useLanguage } from './context/LanguageContext.jsx';
+import { articleLocation } from './data.js';
+import { localizeCategory } from './i18n/translator.js';
 
 const ModalContext = createContext();
 
@@ -14,6 +17,7 @@ function safeExternalUrl(url) {
 
 export function ModalProvider({ children }) {
   const [selectedArticle, setSelectedArticle] = useState(null);
+  const { effectiveLang, isNe, localizeArticle, t } = useLanguage();
 
   const openModal = useCallback((article) => {
     if (!article) return;
@@ -44,65 +48,68 @@ export function ModalProvider({ children }) {
     };
   }, [selectedArticle, closeModal]);
 
-  const safeLink = selectedArticle ? safeExternalUrl(selectedArticle.link) : null;
+  const localized = selectedArticle ? localizeArticle(selectedArticle) : null;
+  const safeLink = localized ? safeExternalUrl(localized.link) : null;
 
   return (
     <ModalContext.Provider value={{ selectedArticle, openModal, closeModal }}>
       {children}
-      {selectedArticle && (
+      {localized && (
         <div
           className="article-modal-overlay"
           onClick={closeModal}
           role="dialog"
           aria-modal="true"
-          aria-label={selectedArticle.title || 'Article details'}
+          aria-label={localized.title || (isNe ? 'लेख विवरण' : 'Article details')}
         >
           <div className="article-modal-content" onClick={(e) => e.stopPropagation()}>
             <button
               type="button"
               className="article-modal-close"
               onClick={closeModal}
-              aria-label="Close article modal"
+              aria-label={isNe ? 'मोडल बन्द गर्नुहोस्' : 'Close article modal'}
             >
               &times;
             </button>
             <div
               className="article-modal-hero"
-              style={selectedArticle.imageUrl
-                ? { backgroundImage: `url("${selectedArticle.imageUrl}")` }
+              style={localized.imageUrl
+                ? { backgroundImage: `url("${localized.imageUrl}")` }
                 : { background: 'linear-gradient(135deg, rgba(0,56,147,0.2), rgba(220,20,60,0.08))' }
               }
             >
-              <div className="article-modal-badge">{selectedArticle.category}</div>
+              <div className="article-modal-badge">
+                {localizeCategory(localized._rawCategory || localized.category, effectiveLang)}
+              </div>
             </div>
             <div className="article-modal-body">
-              <h2 className="article-modal-title">{selectedArticle.title}</h2>
+              <h2 className="article-modal-title">{localized.title}</h2>
               <div className="article-modal-meta">
-                <span>📰 {selectedArticle.source}</span>
-                <span>📅 {selectedArticle.timeAgo}</span>
-                <span>📍 {[selectedArticle.district, selectedArticle.province].filter(Boolean).join(', ') || 'Nepal'}</span>
+                <span>📰 {localized.source}</span>
+                <span>📅 {localized.timeAgo}</span>
+                <span>📍 {articleLocation(localized, effectiveLang)}</span>
               </div>
-              <p className="article-modal-desc">{selectedArticle.description}</p>
+              <p className="article-modal-desc">{localized.description}</p>
 
               <div className="article-modal-footer" style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                {selectedArticle.id && (
+                {localized.id && (
                   <button
                     type="button"
                     className="read-full-btn"
                     style={{ border: 'none', cursor: 'pointer' }}
                     onClick={() => {
-                      const targetId = selectedArticle.id;
+                      const targetId = localized.id;
                       closeModal();
-                      window.location.hash = `#/story?id=${encodeURIComponent(targetId)}`;
+                      window.location.hash = `#/story?id=${encodeURIComponent(targetId)}&lang=${encodeURIComponent(effectiveLang)}`;
                       window.scrollTo({ top: 0, behavior: 'auto' });
                     }}
                   >
-                    📰 Read Original Story &rarr;
+                    {t('readOriginalStory')}
                   </button>
                 )}
                 {safeLink && (
                   <a href={safeLink} target="_blank" rel="noopener noreferrer" className="btn">
-                    Source Site ↗
+                    {t('sourceSite')}
                   </a>
                 )}
               </div>

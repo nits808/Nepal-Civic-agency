@@ -80,11 +80,37 @@ export async function initDB() {
       updated_at    INTEGER NOT NULL DEFAULT (unixepoch())
     );
 
+    CREATE TABLE IF NOT EXISTS article_translations (
+      article_id     TEXT PRIMARY KEY,
+      source_hash    TEXT NOT NULL,
+      title_ne       TEXT NOT NULL,
+      description_ne TEXT,
+      provider       TEXT DEFAULT 'gemini',
+      updated_at     INTEGER NOT NULL DEFAULT (unixepoch())
+    );
+
     CREATE INDEX IF NOT EXISTS idx_articles_date     ON articles(date DESC);
     CREATE INDEX IF NOT EXISTS idx_articles_category ON articles(category);
     CREATE INDEX IF NOT EXISTS idx_articles_province ON articles(province);
     CREATE INDEX IF NOT EXISTS idx_articles_source   ON articles(source);
   `);
+
+  // Safe migration if article_translations pre-existed without source_hash
+  try {
+    const info = await db.execute('PRAGMA table_info(article_translations)');
+    const cols = new Set((info?.rows || []).map(r => r.name));
+    if (cols.size > 0) {
+      if (!cols.has('source_hash')) {
+        await db.execute("ALTER TABLE article_translations ADD COLUMN source_hash TEXT NOT NULL DEFAULT ''");
+      }
+      if (!cols.has('provider')) {
+        await db.execute("ALTER TABLE article_translations ADD COLUMN provider TEXT DEFAULT 'gemini'");
+      }
+      if (!cols.has('updated_at')) {
+        await db.execute('ALTER TABLE article_translations ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0');
+      }
+    }
+  } catch {}
 
   console.log(`[DB] Connected via @libsql/client (${process.env.TURSO_DATABASE_URL ? 'Turso Cloud' : 'Local file: ' + LOCAL_DB_PATH})`);
   await bootstrapSources(RSS_FEEDS);

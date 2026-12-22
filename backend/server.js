@@ -10,10 +10,11 @@ import cors from 'cors';
 import { createServer } from 'http';
 import { WebSocketServer } from 'ws';
 import cron from 'node-cron';
-import { initDB, queryArticles, lookupArticlesByIds, getFeedStatuses, getStats, purgeOldArticles, getAllSources, upsertSources } from './db.js';
+import { initDB, getDB, queryArticles, lookupArticlesByIds, getFeedStatuses, getStats, purgeOldArticles, getAllSources, upsertSources } from './db.js';
 import { fetchAllFeeds, enrichArticlesWithOgImages } from './fetcher.js';
 import { computeSentimentReport } from './sentiment.js';
 import { clusterAndFlatten, clusterArticles } from './clustering.js';
+import { createAiHandler } from '../api/ai.js';
 
 const PORT = process.env.PORT || 4000;
 const FRONTEND_ORIGIN = process.env.FRONTEND_ORIGIN || 'http://localhost:5173';
@@ -279,6 +280,9 @@ app.get('/api/sentiment', async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
+// GET/POST /api/ai — Bilingual AI Q&A & Nepali translation
+app.all('/api/ai', createAiHandler({ getDb: getDB }));
 
 // ── Cron Jobs ────────────────────────────────────────────────
 

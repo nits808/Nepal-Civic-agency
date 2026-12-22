@@ -1,4 +1,10 @@
 import { getTursoClient } from './_lib/turso.js';
+import { computeSourceHash } from './_lib/translator.js';
+
+function isMissingTranslationsError(err) {
+  const msg = String(err?.message || '').toLowerCase();
+  return msg.includes('article_translations') || msg.includes('no such table');
+}
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -46,15 +52,32 @@ export default async function handler(req, res) {
   try {
     const db = getTursoClient();
     const placeholders = cleanIds.map(() => '?').join(', ');
-    const query = `SELECT * FROM articles WHERE id IN (${placeholders})`;
-
-    const articlesRes = await db.execute({
-      sql: query,
-      args: cleanIds
-    });
+    let articlesRes;
+    try {
+      articlesRes = await db.execute({
+        sql: `SELECT a.*, t.title_ne AS _t_title_ne, t.description_ne AS _t_description_ne, t.source_hash AS _t_source_hash
+              FROM articles a
+              LEFT JOIN article_translations t ON a.id = t.article_id
+              WHERE a.id IN (${placeholders})`,
+        args: cleanIds
+      });
+    } catch (joinErr) {
+      if (!isMissingTranslationsError(joinErr)) throw joinErr;
+      articlesRes = await db.execute({
+        sql: `SELECT * FROM articles WHERE id IN (${placeholders})`,
+        args: cleanIds
+      });
+    }
 
     const now = Date.now();
     const articles = articlesRes.rows.map(a => {
+      const { _t_title_ne, _t_description_ne, _t_source_hash, ...rest } = a;
+      const expectedHash = computeSourceHash(a.title, a.description);
+      const validTranslation = Boolean(
+        _t_title_ne &&
+        (!_t_source_hash || _t_source_hash === expectedHash)
+      );
+
       const mins = Math.floor((now - new Date(a.date).getTime()) / 60000);
       let timeAgo = 'recently';
       if (!isNaN(mins) && mins >= 0) {
@@ -76,8 +99,10 @@ export default async function handler(req, res) {
       }
 
       return {
-        ...a,
+        ...rest,
         description: cleanDesc,
+        title_ne: validTranslation ? _t_title_ne : null,
+        description_ne: validTranslation ? (_t_description_ne || null) : null,
         timeAgo,
         imageUrl: a.og_image || a.image_url || `/images/${a.category || 'politics'}-fallback.svg`,
         hasRealImage: !!(a.og_image || a.image_url),

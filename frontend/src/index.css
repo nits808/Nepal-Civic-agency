@@ -68,6 +68,20 @@
   --shadow-red: 0 4px 16px rgba(220,20,60,0.18);
 }
 
+html.lang-ne {
+  --font: 'Noto Sans Devanagari', 'Inter', system-ui, sans-serif;
+}
+
+html.lang-ne body {
+  font-family: var(--font);
+  line-height: 1.65;
+}
+
+.newsroom-lang-toggle.is-compact button {
+  font-size: 0.72rem;
+  padding: 4px 9px;
+}
+
 /* ── DARK MODE ─────────────────────────────────────────────── */
 [data-theme="dark"] {
   --bg-base:    #0d1117;

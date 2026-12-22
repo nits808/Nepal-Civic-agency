@@ -1,8 +1,15 @@
 import React, { useState, useMemo } from 'react';
-import { isLikelyGovDecisionArticle, scorePublicImpact } from './data.js';
+import { articleLocation, isLikelyGovDecisionArticle, scorePublicImpact } from './data.js';
 import { FeedItem } from './Dashboard.jsx';
 import { EXPLORER_CASES, EXPLORER_POLICIES, EXPLORER_HISTORY } from './explorerData.js';
 import { enrichCase } from './utils/caseEngine.js';
+import { useLanguage } from './context/LanguageContext.jsx';
+import {
+  EXPLORER_HISTORY_NE,
+  EXPLORER_POLICIES_NE,
+  IMPACT_LABELS_NE,
+  POLICY_STATUS_NE,
+} from './i18n/dictionaries.js';
 
 const CUSTOM_CASES_KEY = 'ncig_custom_cases_v1';
 
@@ -23,64 +30,63 @@ function readExplorerHashParams() {
   return new URLSearchParams(query);
 }
 
-function formatShortDate(isoDate) {
-  if (!isoDate) return '';
-  const d = new Date(`${isoDate}T12:00:00`);
-  if (Number.isNaN(d.getTime())) return isoDate;
-  return d.toLocaleDateString('en-NP', { year: 'numeric', month: 'short', day: 'numeric' });
-}
-
 export function ExplorerPage({ articles = [] }) {
+  const { effectiveLang, isNe, formatNumber, formatDate, localizeArticle, translationCache, t } = useLanguage();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState(null);
   const [tab, setTab] = useState(() => {
-    const t = readExplorerHashParams().get('tab');
-    return ['search', 'decisions', 'cases', 'policies', 'history'].includes(t) ? t : 'search';
+    const tabParam = readExplorerHashParams().get('tab');
+    return ['search', 'decisions', 'cases', 'policies', 'history'].includes(tabParam) ? tabParam : 'search';
   });
   const [expanded, setExpanded] = useState(false);
 
-  // Scoped states for cases & policies (read-only for public visitors)
   const [expandedCase, setExpandedCase] = useState(() => readExplorerHashParams().get('case') || null);
-  const [timelineOrder, setTimelineOrder] = useState('newest'); // newest | chronological
+  const [timelineOrder, setTimelineOrder] = useState('newest');
   const [customCases] = useState(readCustomCases);
   const [policyType, setPolicyType] = useState('domestic');
 
   const allCases = useMemo(() => [...EXPLORER_CASES, ...customCases], [customCases]);
   const enrichedCases = useMemo(
-    () => allCases.map((c) => enrichCase(c, articles)),
-    [allCases, articles]
+    () => allCases.map((c) => enrichCase(c, articles, { lang: effectiveLang, translationCache })),
+    [allCases, articles, effectiveLang, translationCache]
   );
 
   const govDecisions = useMemo(() => {
     const rows = articles.filter(isLikelyGovDecisionArticle).map((a) => {
-      const analysis = scorePublicImpact(`${a.title} ${a.description || ''}`);
-      return { article: a, ...analysis };
+      const analysis = scorePublicImpact(`${a.title} ${a.description || ''}`, effectiveLang);
+      return { article: localizeArticle(a), rawArticle: a, ...analysis };
     });
     rows.sort((a, b) => {
-      const ta = new Date(a.article.date || 0).getTime();
-      const tb = new Date(b.article.date || 0).getTime();
+      const ta = new Date(a.rawArticle.date || 0).getTime();
+      const tb = new Date(b.rawArticle.date || 0).getTime();
       return tb - ta;
     });
     return rows;
-  }, [articles]);
+  }, [articles, effectiveLang, localizeArticle]);
 
-  const impactStyle = {
+  const impactStyle = useMemo(() => (isNe ? {
+    positive: { ...IMPACT_LABELS_NE.positive, className: 'impact-pos' },
+    negative: { ...IMPACT_LABELS_NE.negative, className: 'impact-neg' },
+    mixed:    { ...IMPACT_LABELS_NE.mixed,    className: 'impact-mix' },
+    unclear:  { ...IMPACT_LABELS_NE.unclear,  className: 'impact-unc' },
+  } : {
     positive: { label: 'Likely positive for public', icon: '✓', className: 'impact-pos' },
     negative: { label: 'Likely negative for public', icon: '✗', className: 'impact-neg' },
-    mixed: { label: 'Mixed / trade-offs', icon: '◐', className: 'impact-mix' },
-    unclear: { label: 'Impact unclear from excerpt', icon: '?', className: 'impact-unc' },
-  };
+    mixed:    { label: 'Mixed / trade-offs', icon: '◐', className: 'impact-mix' },
+    unclear:  { label: 'Impact unclear from excerpt', icon: '?', className: 'impact-unc' },
+  }), [isNe]);
 
-  const runSearch = (rawInput) => {
+  const runSearch = (rawInput, explicitTokens = null) => {
     const q = String(rawInput ?? query).trim();
     if (!q) return;
     const cleanQ = q.toLowerCase().replace(/^[^\p{L}\p{N}]+/u, '').trim();
     if (!cleanQ) return;
-    const tokens = cleanQ.split(/\s+/).filter((t) => t.length >= 2 && !['show','news','in','reports','updates'].includes(t));
+    const tokens = explicitTokens || cleanQ.split(/\s+/).filter((tok) => tok.length >= 2 && !['show', 'news', 'in', 'reports', 'updates'].includes(tok));
     const searchTokens = tokens.length > 0 ? tokens : [cleanQ];
 
     const matched = articles.filter((a) => {
-      const hay = `${a.title || ''} ${a.description || ''} ${a.category || ''} ${a.province || ''} ${a.district || ''} ${a.source || ''}`.toLowerCase();
+      const loc = localizeArticle(a);
+      const hay = `${a.title || ''} ${a.description || ''} ${a.category || ''} ${a.province || ''} ${a.district || ''} ${a.source || ''} ${loc.title || ''} ${loc.description || ''} ${loc.categoryLabel || ''} ${loc.provinceLabel || ''} ${loc.districtLabel || ''}`.toLowerCase();
       if (hay.includes(cleanQ)) return true;
       return searchTokens.some((tok) => hay.includes(tok));
     });
@@ -89,53 +95,61 @@ export function ExplorerPage({ articles = [] }) {
 
   const search = () => runSearch(query);
 
-  const samples = [
-    '🏛️ Show political news',
-    '🚨 Disaster reports',
-    '💰 Economic news',
-    '📍 News in Bagmati',
-    '🏥 Health updates',
-    '⚖️ cabinet minister policy',
+  const samples = isNe ? [
+    { label: '🏛️ राजनीतिक समाचार', query: 'राजनीति', tokens: ['politics', 'राजनीति'] },
+    { label: '🚨 विपद् प्रतिवेदन', query: 'विपद्', tokens: ['disaster', 'flood', 'earthquake', 'विपद्', 'बाढी', 'भूकम्प'] },
+    { label: '💰 आर्थिक समाचार', query: 'अर्थतन्त्र', tokens: ['economy', 'budget', 'अर्थतन्त्र', 'बजेट'] },
+    { label: '📍 बागमती प्रदेश', query: 'बागमती', tokens: ['bagmati', 'बागमती'] },
+    { label: '🏥 स्वास्थ्य अपडेट', query: 'स्वास्थ्य', tokens: ['health', 'hospital', 'स्वास्थ्य'] },
+    { label: '⚖️ मन्त्रिपरिषद् नीति', query: 'मन्त्रिपरिषद् नीति', tokens: ['cabinet', 'minister', 'policy', 'मन्त्रिपरिषद्', 'नीति'] },
+  ] : [
+    { label: '🏛️ Show political news', query: 'Show political news' },
+    { label: '🚨 Disaster reports', query: 'Disaster reports' },
+    { label: '💰 Economic news', query: 'Economic news' },
+    { label: '📍 News in Bagmati', query: 'News in Bagmati' },
+    { label: '🏥 Health updates', query: 'Health updates' },
+    { label: '⚖️ cabinet minister policy', query: 'cabinet minister policy' },
   ];
 
-  const totalPolicies = EXPLORER_POLICIES.domestic.length + EXPLORER_POLICIES.foreign.length;
+  const activePolicies = isNe ? EXPLORER_POLICIES_NE : EXPLORER_POLICIES;
+  const activeHistory = isNe ? EXPLORER_HISTORY_NE : EXPLORER_HISTORY;
+  const totalPolicies = activePolicies.domestic.length + activePolicies.foreign.length;
 
   return (
     <div className="page">
-      <div className="page-title">🔗 Policy & News Explorer</div>
+      <div className="page-title">🔗 {t('nav.explorer')}</div>
 
-      {/* ── Progressive Summary Header ───────────────────────── */}
-      <div className="explorer-summary-row" style={{ display:'flex', gap:10, marginBottom:16, flexWrap:'wrap' }}>
-        <div className="card" style={{ flex:1, padding:'12px 16px', minWidth:180, display:'flex', alignItems:'center', gap:12 }}>
-          <div style={{ fontSize:'1.8rem', opacity:0.8 }}>📊</div>
+      <div className="explorer-summary-row" style={{ display: 'flex', gap: 10, marginBottom: 16, flexWrap: 'wrap' }}>
+        <div className="card" style={{ flex: 1, padding: '12px 16px', minWidth: 180, display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div style={{ fontSize: '1.8rem', opacity: 0.8 }}>📊</div>
           <div>
-            <div style={{ fontSize:'1.2rem', fontWeight:800, color:'var(--text-1)' }}>{articles.length}</div>
-            <div style={{ fontSize:'0.7rem', color:'var(--text-3)' }}>Total Indexed Articles</div>
+            <div style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--text-1)' }}>{formatNumber(articles.length)}</div>
+            <div style={{ fontSize: '0.7rem', color: 'var(--text-3)' }}>{isNe ? 'कुल सूचीबद्ध लेख' : 'Total Indexed Articles'}</div>
           </div>
         </div>
-        <div className="card" style={{ flex:1, padding:'12px 16px', minWidth:180, display:'flex', alignItems:'center', gap:12 }}>
-          <div style={{ fontSize:'1.8rem', opacity:0.8 }}>🏛️</div>
+        <div className="card" style={{ flex: 1, padding: '12px 16px', minWidth: 180, display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div style={{ fontSize: '1.8rem', opacity: 0.8 }}>🏛️</div>
           <div>
-            <div style={{ fontSize:'1.2rem', fontWeight:800, color:'var(--crimson)' }}>{govDecisions.length}</div>
-            <div style={{ fontSize:'0.7rem', color:'var(--text-3)' }}>Government Signals</div>
+            <div style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--crimson)' }}>{formatNumber(govDecisions.length)}</div>
+            <div style={{ fontSize: '0.7rem', color: 'var(--text-3)' }}>{isNe ? 'सरकारी निर्णय संकेत' : 'Government Signals'}</div>
           </div>
         </div>
-        <div className="card" style={{ flex:1, padding:'12px 16px', minWidth:180, display:'flex', alignItems:'center', gap:12 }}>
-          <div style={{ fontSize:'1.8rem', opacity:0.8 }}>📋</div>
+        <div className="card" style={{ flex: 1, padding: '12px 16px', minWidth: 180, display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div style={{ fontSize: '1.8rem', opacity: 0.8 }}>📋</div>
           <div>
-            <div style={{ fontSize:'1.2rem', fontWeight:800, color:'var(--text-1)' }}>{totalPolicies}</div>
-            <div style={{ fontSize:'0.7rem', color:'var(--text-3)' }}>Tracked Policies</div>
+            <div style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--text-1)' }}>{formatNumber(totalPolicies)}</div>
+            <div style={{ fontSize: '0.7rem', color: 'var(--text-3)' }}>{isNe ? 'निगरानी गरिएका नीति' : 'Tracked Policies'}</div>
           </div>
         </div>
       </div>
 
       <div className="tabs" style={{ marginBottom: 20 }}>
         {[
-          { id: 'search', label: '🔍 Search' },
-          { id: 'decisions', label: '🏛️ Gov Decisions' },
-          { id: 'cases', label: '⚖️ Investigated Cases' },
-          { id: 'policies', label: '📋 Policy Tracker' },
-          { id: 'history', label: '📜 Civic History' }
+          { id: 'search', label: isNe ? '🔍 खोजी' : '🔍 Search' },
+          { id: 'decisions', label: isNe ? '🏛️ सरकारी निर्णय' : '🏛️ Gov Decisions' },
+          { id: 'cases', label: isNe ? '⚖️ छानबिन प्रकरण' : '⚖️ Investigated Cases' },
+          { id: 'policies', label: isNe ? '📋 नीति अनुगमन' : '📋 Policy Tracker' },
+          { id: 'history', label: isNe ? '📜 नागरिक इतिहास' : '📜 Civic History' },
         ].map(({ id, label }) => (
           <button key={id} className={`tab-btn ${tab === id ? 'active' : ''}`} onClick={() => setTab(id)}>
             {label}
@@ -143,31 +157,40 @@ export function ExplorerPage({ articles = [] }) {
         ))}
       </div>
 
-      {/* ──────────────────────────────────────────────────────────
-          TAB: SEARCH
-          ────────────────────────────────────────────────────────── */}
       {tab === 'search' && (
         <>
           <div className="card mb-4">
-            <div style={{display:'flex',gap:10,marginBottom:12}}>
-              <input className="search-input" style={{marginBottom:0,flex:1}}
-                value={query} onChange={e => setQuery(e.target.value)}
-                onKeyDown={e => e.key==='Enter' && search()}
-                placeholder="Search articles by keyword, category, province, district…"/>
-              <button onClick={search} style={{
-                padding:'9px 20px',background:'linear-gradient(135deg,#3b82f6,#2563eb)',
-                border:'none',borderRadius:'var(--r)',color:'white',fontWeight:700,
-                cursor:'pointer',whiteSpace:'nowrap',fontSize:'0.82rem',
-              }}>Search 🔍</button>
+            <div style={{ display: 'flex', gap: 10, marginBottom: 12 }}>
+              <input
+                className="search-input"
+                style={{ marginBottom: 0, flex: 1 }}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && search()}
+                placeholder={isNe ? 'मुख्य शब्द, वर्ग, प्रदेश, जिल्लाअनुसार लेख खोज्नुहोस्…' : 'Search articles by keyword, category, province, district…'}
+              />
+              <button
+                onClick={search}
+                style={{
+                  padding: '9px 20px', background: 'linear-gradient(135deg,#3b82f6,#2563eb)',
+                  border: 'none', borderRadius: 'var(--r)', color: 'white', fontWeight: 700,
+                  cursor: 'pointer', whiteSpace: 'nowrap', fontSize: '0.82rem',
+                }}
+              >
+                {isNe ? 'खोज्नुहोस् 🔍' : 'Search 🔍'}
+              </button>
             </div>
             <div className="chips">
-              {samples.map((s,i) => (
-                <button key={i} className="chip" onClick={() => {
-                  const q = s.replace(/^[^\s]+\s+/, '');
-                  setQuery(q);
-                  runSearch(q);
-                }}>
-                  {s}
+              {samples.map((s, i) => (
+                <button
+                  key={i}
+                  className="chip"
+                  onClick={() => {
+                    setQuery(s.query);
+                    runSearch(s.query, s.tokens || null);
+                  }}
+                >
+                  {s.label}
                 </button>
               ))}
             </div>
@@ -177,115 +200,141 @@ export function ExplorerPage({ articles = [] }) {
             <div className="card">
               <div className="card-head">
                 <span className="card-title">
-                  📊 {results.total} results for "{results.query}"
+                  {isNe
+                    ? `📊 "${results.query}" का लागि ${formatNumber(results.total)} नतिजा`
+                    : `📊 ${results.total} results for "${results.query}"`}
                 </span>
-                <span className="badge badge-blue">{results.articles.length} shown</span>
+                <span className="badge badge-blue">
+                  {formatNumber(results.articles.length)} {isNe ? 'देखाइएको' : 'shown'}
+                </span>
               </div>
-              <div className="feed" style={{maxHeight:550}}>
+              <div className="feed" style={{ maxHeight: 550 }}>
                 {results.articles.length === 0
-                  ? <div style={{textAlign:'center',padding:'40px 0',color:'#64748b'}}>No results found</div>
-                  : results.articles.map(a => <FeedItem key={a.id} article={a} />)
-                }
+                  ? (
+                    <div style={{ textAlign: 'center', padding: '40px 0', color: '#64748b' }}>
+                      {isNe ? 'कुनै नतिजा भेटिएन' : 'No results found'}
+                    </div>
+                  )
+                  : results.articles.map((a) => <FeedItem key={a.id} article={a} />)}
               </div>
             </div>
           )}
         </>
       )}
 
-      {/* ──────────────────────────────────────────────────────────
-          TAB: GOV DECISIONS
-          ────────────────────────────────────────────────────────── */}
       {tab === 'decisions' && (
         <>
-          <div className="card mb-4" style={{
-            borderTop: '3px solid #DC143C',
-            background: 'linear-gradient(135deg, rgba(220,20,60,0.04), rgba(0,56,147,0.04))',
-          }}>
+          <div
+            className="card mb-4"
+            style={{
+              borderTop: '3px solid #DC143C',
+              background: 'linear-gradient(135deg, rgba(220,20,60,0.04), rgba(0,56,147,0.04))',
+            }}
+          >
             <div className="card-head">
-              <span className="card-title">🏛️ Latest government decisions & public impact</span>
-              <span className="card-sub">{govDecisions.length} items from live feeds</span>
+              <span className="card-title">
+                {isNe ? '🏛️ पछिल्ला सरकारी निर्णय र सार्वजनिक प्रभाव' : '🏛️ Latest government decisions & public impact'}
+              </span>
+              <span className="card-sub">
+                {formatNumber(govDecisions.length)} {isNe ? 'प्रत्यक्ष फिड सामग्री' : 'items from live feeds'}
+              </span>
             </div>
             <p style={{ fontSize: '0.78rem', color: 'var(--text-3)', lineHeight: 1.65, marginBottom: 0 }}>
-              Pulled from government-tagged sources and headlines that mention cabinet, ministries, budget, and similar signals.
-              <strong> Impact labels are automated keyword hints only</strong> — not policy analysis; always read the official source.
+              {isNe ? (
+                <>
+                  सरकारी स्रोतहरू तथा मन्त्रिपरिषद्, मन्त्रालय, बजेट आदि उल्लेख भएका समाचारबाट संकलित।
+                  <strong> प्रभाव संकेतहरू स्वचालित शब्द विश्लेषण मात्र हुन्</strong> — नीतिगत निष्कर्षका लागि सधैँ आधिकारिक सूचना हेर्नुहोस्।
+                </>
+              ) : (
+                <>
+                  Pulled from government-tagged sources and headlines that mention cabinet, ministries, budget, and similar signals.
+                  <strong> Impact labels are automated keyword hints only</strong> — not policy analysis; always read the official source.
+                </>
+              )}
             </p>
           </div>
 
           <div className="decision-grid">
             {govDecisions.length === 0 ? (
               <div className="card" style={{ textAlign: 'center', padding: '36px 20px', color: 'var(--text-3)' }}>
-                No government-flavoured items yet. Refresh feeds or try the Search tab with “cabinet”, “budget”, or “ministry”.
+                {isNe
+                  ? 'अहिलेसम्म सरकारी निर्णयसम्बन्धी सामग्री भेटिएन। फिड ताजा गर्नुहोस् वा खोज ट्याब प्रयोग गर्नुहोस्।'
+                  : 'No government-flavoured items yet. Refresh feeds or try the Search tab with “cabinet”, “budget”, or “ministry”.'}
               </div>
             ) : (
               <>
-                {govDecisions.slice(0, expanded ? govDecisions.length : 5).map(({ article, impact, effectLine, posHits, negHits }) => {
+                {govDecisions.slice(0, expanded ? govDecisions.length : 5).map(({ article, rawArticle, impact, effectLine, posHits, negHits }) => {
                   const meta = impactStyle[impact] || impactStyle.unclear;
-                const loc = [article.district, article.province].filter(Boolean).join(', ') || 'Nepal';
-                return (
-                  <article key={article.id} className={`decision-card ${meta.className}`}>
-                    <div className="decision-card-top">
-                      <span className={`impact-pill ${meta.className}`} title="Automated hint from headline + excerpt">
-                        <span className="impact-pill-icon">{meta.icon}</span>
-                        {meta.label}
-                      </span>
-                      <time className="decision-date" dateTime={article.date}>
-                        {formatShortDate(article.date)} · {article.timeAgo}
-                      </time>
-                    </div>
-                    <a className="decision-title" href={article.link || '#'} target="_blank" rel="noopener noreferrer">
-                      {article.title}
-                    </a>
-                    <p className="decision-effect">{effectLine}</p>
-                    {(article.description || '').trim() && (
-                      <p className="decision-summary">{(article.description || '').slice(0, 220)}{(article.description || '').length > 220 ? '…' : ''}</p>
-                    )}
-                    <div className="decision-foot">
-                      <span>📍 {loc}</span>
-                      <span>📰 {article.source}</span>
-                      <span className="decision-signal muted">
-                        cues +{posHits} / −{negHits}
-                      </span>
-                    </div>
-                  </article>
-                );
-               })}
-               {govDecisions.length > 5 && (
-                 <button onClick={() => setExpanded(e => !e)} className="btn-full">
-                   {expanded ? 'Show less' : `Show all ${govDecisions.length} government signals`}
-                 </button>
-               )}
+                  const loc = articleLocation(article, effectiveLang);
+                  return (
+                    <article key={article.id} className={`decision-card ${meta.className}`}>
+                      <div className="decision-card-top">
+                        <span
+                          className={`impact-pill ${meta.className}`}
+                          title={isNe ? 'शीर्षक र सारांशबाट स्वचालित संकेत' : 'Automated hint from headline + excerpt'}
+                        >
+                          <span className="impact-pill-icon">{meta.icon}</span>
+                          {meta.label}
+                        </span>
+                        <time className="decision-date" dateTime={rawArticle.date}>
+                          {formatDate(rawArticle.date, effectiveLang)} · {article.timeAgo}
+                        </time>
+                      </div>
+                      <a className="decision-title" href={article.link || '#'} target="_blank" rel="noopener noreferrer">
+                        {article.title}
+                      </a>
+                      <p className="decision-effect">{effectLine}</p>
+                      {(article.description || '').trim() && (
+                        <p className="decision-summary">{(article.description || '').slice(0, 220)}{(article.description || '').length > 220 ? '…' : ''}</p>
+                      )}
+                      <div className="decision-foot">
+                        <span>📍 {loc}</span>
+                        <span>📰 {article.source}</span>
+                        <span className="decision-signal muted">
+                          {isNe ? 'संकेत' : 'cues'} +{formatNumber(posHits)} / −{formatNumber(negHits)}
+                        </span>
+                      </div>
+                    </article>
+                  );
+                })}
+                {govDecisions.length > 5 && (
+                  <button onClick={() => setExpanded((e) => !e)} className="btn-full">
+                    {expanded
+                      ? (isNe ? 'कम देखाउनुहोस्' : 'Show less')
+                      : (isNe ? `सबै ${formatNumber(govDecisions.length)} सरकारी संकेत देखाउनुहोस्` : `Show all ${govDecisions.length} government signals`)}
+                  </button>
+                )}
               </>
             )}
           </div>
         </>
       )}
 
-      {/* ──────────────────────────────────────────────────────────
-          TAB: INVESTIGATED CASES (AUTO-UPDATING LIVE INTELLIGENCE)
-          ────────────────────────────────────────────────────────── */}
       {tab === 'cases' && (
         <div className="cases-grid">
           <div className="card case-intro-bar">
             <div>
-              <strong>⚖️ Auto-Updating Case Dossiers</strong>
+              <strong>{isNe ? '⚖️ स्वतः अद्यावधिक हुने प्रकरण फाइलहरू' : '⚖️ Auto-Updating Case Dossiers'}</strong>
               <span style={{ fontSize: '0.78rem', color: 'var(--text-3)', marginLeft: 8 }}>
-                Live English &amp; Nepali articles automatically merge into each case timeline with extracted agencies, amounts &amp; sources.
+                {isNe
+                  ? 'प्रत्यक्ष समाचारहरू स्वतः प्रत्येक प्रकरणको समयरेखामा निकाय, रकम र स्रोतसहित जोडिन्छन्।'
+                  : 'Live English & Nepali articles automatically merge into each case timeline with extracted agencies, amounts & sources.'}
               </span>
             </div>
-            <div className="case-order-toggle" role="group" aria-label="Timeline sort order">
+            <div className="case-order-toggle" role="group" aria-label={isNe ? 'समयरेखा क्रम' : 'Timeline sort order'}>
               <button
                 type="button"
                 className={`chip ${timelineOrder === 'newest' ? 'on' : ''}`}
                 onClick={() => setTimelineOrder('newest')}
               >
-                Newest first
+                {isNe ? 'नयाँ पहिले' : 'Newest first'}
               </button>
               <button
                 type="button"
                 className={`chip ${timelineOrder === 'chronological' ? 'on' : ''}`}
                 onClick={() => setTimelineOrder('chronological')}
               >
-                Chronological
+                {isNe ? 'कालक्रम अनुसार' : 'Chronological'}
               </button>
             </div>
           </div>
@@ -310,10 +359,12 @@ export function ExplorerPage({ articles = [] }) {
                       </span>
                       {c.matchedArticles.length > 0 && (
                         <span className="case-live-badge">
-                          {c.matchedArticles.length} LIVE REPORT{c.matchedArticles.length === 1 ? '' : 'S'} · {c.sourceCount} SOURCE{c.sourceCount === 1 ? '' : 'S'}
+                          {isNe
+                            ? `${formatNumber(c.matchedArticles.length)} प्रत्यक्ष रिपोर्ट · ${formatNumber(c.sourceCount)} स्रोत`
+                            : `${c.matchedArticles.length} LIVE REPORT${c.matchedArticles.length === 1 ? '' : 'S'} · ${c.sourceCount} SOURCE${c.sourceCount === 1 ? '' : 'S'}`}
                         </span>
                       )}
-                      {c.isCustom && <span className="case-custom-pill">Tracked by you</span>}
+                      {c.isCustom && <span className="case-custom-pill">{isNe ? 'तपाईंले निगरानी गर्नुभएको' : 'Tracked by you'}</span>}
                     </div>
 
                     <h2 className="case-title">{c.title}</h2>
@@ -327,19 +378,20 @@ export function ExplorerPage({ articles = [] }) {
                       className="case-expand-cta"
                       onClick={() => setExpandedCase(isOpen ? null : c.id)}
                     >
-                      {isOpen ? 'Close Investigation ✖' : 'Open Full Dossier ➔'}
+                      {isOpen
+                        ? (isNe ? 'विवरण बन्द गर्नुहोस् ✖' : 'Close Investigation ✖')
+                        : (isNe ? 'पूर्ण विवरण खोल्नुहोस् ➔' : 'Open Full Dossier ➔')}
                     </button>
                   </div>
                 </div>
 
                 {isOpen && (
                   <div className="case-body">
-                    {/* Auto-Extracted Case Snapshot */}
                     {(c.facts.agencies.length > 0 || c.facts.amounts.length > 0 || c.facts.locations.length > 0) && (
                       <div className="case-facts-grid">
                         {c.facts.agencies.length > 0 && (
                           <div className="case-fact-box">
-                            <div className="case-fact-lbl">Agencies &amp; Courts Detected</div>
+                            <div className="case-fact-lbl">{isNe ? 'पहिचान गरिएका निकाय र अदालत' : 'Agencies & Courts Detected'}</div>
                             <div className="case-fact-chips">
                               {c.facts.agencies.map((ag) => (
                                 <span key={ag} className="case-fact-chip">{ag}</span>
@@ -349,7 +401,7 @@ export function ExplorerPage({ articles = [] }) {
                         )}
                         {c.facts.amounts.length > 0 && (
                           <div className="case-fact-box">
-                            <div className="case-fact-lbl">Amounts &amp; Quantities</div>
+                            <div className="case-fact-lbl">{isNe ? 'रकम तथा परिमाण' : 'Amounts & Quantities'}</div>
                             <div className="case-fact-chips">
                               {c.facts.amounts.map((am) => (
                                 <span key={am} className="case-fact-chip amount">{am}</span>
@@ -359,7 +411,7 @@ export function ExplorerPage({ articles = [] }) {
                         )}
                         {c.facts.locations.length > 0 && (
                           <div className="case-fact-box">
-                            <div className="case-fact-lbl">Locations Mentioned</div>
+                            <div className="case-fact-lbl">{isNe ? 'उल्लेखित स्थानहरू' : 'Locations Mentioned'}</div>
                             <div className="case-fact-chips">
                               {c.facts.locations.map((loc) => (
                                 <span key={loc} className="case-fact-chip">📍 {loc}</span>
@@ -371,7 +423,9 @@ export function ExplorerPage({ articles = [] }) {
                     )}
 
                     <h3 className="case-section-head">
-                      Unified Case Timeline ({c.timelineData.liveEventCount} live · {c.timelineData.archiveEventCount} archive)
+                      {isNe
+                        ? `एकीकृत प्रकरण समयरेखा (${formatNumber(c.timelineData.liveEventCount)} प्रत्यक्ष · ${formatNumber(c.timelineData.archiveEventCount)} अभिलेख)`
+                        : `Unified Case Timeline (${c.timelineData.liveEventCount} live · ${c.timelineData.archiveEventCount} archive)`}
                     </h3>
 
                     <div className="case-timeline">
@@ -382,8 +436,10 @@ export function ExplorerPage({ articles = [] }) {
                             <span className="case-node-date">{node.date}</span>
                             <span className={`case-origin-pill ${node.origin}`}>
                               {node.origin === 'live'
-                                ? `LIVE${node.sources.length > 1 ? ` · ${node.sources.length} sources` : ''}`
-                                : 'ARCHIVE'}
+                                ? (isNe
+                                    ? `प्रत्यक्ष${node.sources.length > 1 ? ` · ${formatNumber(node.sources.length)} स्रोत` : ''}`
+                                    : `LIVE${node.sources.length > 1 ? ` · ${node.sources.length} sources` : ''}`)
+                                : (isNe ? 'अभिलेख' : 'ARCHIVE')}
                             </span>
                           </div>
                           <div className="case-node-text">{node.text}</div>
@@ -408,45 +464,59 @@ export function ExplorerPage({ articles = [] }) {
         </div>
       )}
 
-      {/* ──────────────────────────────────────────────────────────
-          TAB: POLICY TRACKER
-          ────────────────────────────────────────────────────────── */}
       {tab === 'policies' && (
         <div className="card">
           <div className="card-head" style={{ marginBottom: 16 }}>
-            <span className="card-title">📋 Policy Tracking Hub</span>
+            <span className="card-title">{isNe ? '📋 नीति अनुगमन केन्द्र' : '📋 Policy Tracking Hub'}</span>
             <div style={{ display: 'flex', gap: 8 }}>
-              <button onClick={() => setPolicyType('domestic')} 
-                      className={`chip ${policyType === 'domestic' ? 'on' : ''}`} 
-                      style={{ margin: 0, padding: '4px 12px', fontSize: '0.75rem' }}>🇳🇵 Domestic</button>
-              <button onClick={() => setPolicyType('foreign')} 
-                      className={`chip ${policyType === 'foreign' ? 'on' : ''}`} 
-                      style={{ margin: 0, padding: '4px 12px', fontSize: '0.75rem' }}>🌐 Foreign Relations</button>
+              <button
+                onClick={() => setPolicyType('domestic')}
+                className={`chip ${policyType === 'domestic' ? 'on' : ''}`}
+                style={{ margin: 0, padding: '4px 12px', fontSize: '0.75rem' }}
+              >
+                {isNe ? '🇳🇵 आन्तरिक नीति' : '🇳🇵 Domestic'}
+              </button>
+              <button
+                onClick={() => setPolicyType('foreign')}
+                className={`chip ${policyType === 'foreign' ? 'on' : ''}`}
+                style={{ margin: 0, padding: '4px 12px', fontSize: '0.75rem' }}
+              >
+                {isNe ? '🌐 वैदेशिक सम्बन्ध' : '🌐 Foreign Relations'}
+              </button>
             </div>
           </div>
 
           <table className="tbl">
-            <thead><tr><th>Policy Title</th><th>Ministry</th><th>Status</th><th>Progress</th></tr></thead>
+            <thead>
+              <tr>
+                <th>{isNe ? 'नीति शीर्षक' : 'Policy Title'}</th>
+                <th>{isNe ? 'मन्त्रालय' : 'Ministry'}</th>
+                <th>{isNe ? 'अवस्था' : 'Status'}</th>
+                <th>{isNe ? 'प्रगति' : 'Progress'}</th>
+              </tr>
+            </thead>
             <tbody>
-              {(EXPLORER_POLICIES[policyType] || []).map((p,i) => (
+              {(activePolicies[policyType] || []).map((p, i) => (
                 <tr key={i}>
                   <td>
-                    <div style={{fontWeight:600}}>{p.title}</div>
-                    <div style={{fontSize:'0.7rem', color:'var(--text-4)', marginTop: 4}}>{p.desc}</div>
+                    <div style={{ fontWeight: 600 }}>{p.title}</div>
+                    <div style={{ fontSize: '0.7rem', color: 'var(--text-4)', marginTop: 4 }}>{p.desc}</div>
                   </td>
                   <td className="muted small">{p.ministry}</td>
                   <td>
                     <span className={`badge ${
-                      p.status==='approved'||p.status==='implementing' ? 'badge-green' :
-                      p.status==='ongoing' ? 'badge-blue' : 'badge-amber'
-                    }`}>{p.status}</span>
+                      p.status === 'approved' || p.status === 'implementing' ? 'badge-green'
+                        : p.status === 'ongoing' ? 'badge-blue' : 'badge-amber'
+                    }`}>
+                      {isNe ? (POLICY_STATUS_NE[p.status] || p.status) : p.status}
+                    </span>
                   </td>
-                  <td style={{minWidth:140}}>
-                    <div style={{display:'flex',alignItems:'center',gap:8}}>
-                      <div className="prog-bar" style={{flex:1}}>
-                        <div className="prog-fill" style={{width:`${p.progress}%`, background: policyType === 'foreign' ? '#7c3aed' : ''}}/>
+                  <td style={{ minWidth: 140 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <div className="prog-bar" style={{ flex: 1 }}>
+                        <div className="prog-fill" style={{ width: `${p.progress}%`, background: policyType === 'foreign' ? '#7c3aed' : '' }} />
                       </div>
-                      <span className="smaller mono dim">{p.progress}%</span>
+                      <span className="smaller mono dim">{formatNumber(p.progress)}%</span>
                     </div>
                   </td>
                 </tr>
@@ -456,22 +526,21 @@ export function ExplorerPage({ articles = [] }) {
         </div>
       )}
 
-      {/* ──────────────────────────────────────────────────────────
-          TAB: CIVIC HISTORY
-          ────────────────────────────────────────────────────────── */}
       {tab === 'history' && (
         <div className="history-grid" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
           <div className="card" style={{ background: 'linear-gradient(135deg, rgba(30,58,138,0.05), rgba(22,101,52,0.05))' }}>
             <h3 style={{ margin: '0 0 8px 0', fontSize: '1.2rem', display: 'flex', alignItems: 'center', gap: 8 }}>
-              📜 National Security & Civic Milestones
+              {isNe ? '📜 राष्ट्रिय सुरक्षा तथा नागरिक कोसेढुङ्गाहरू' : '📜 National Security & Civic Milestones'}
             </h3>
             <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-3)', lineHeight: 1.5 }}>
-              A definitive timeline of crucial interventions and structural formations by Nepal's security apparatus and government bodies. Organized for accurate historical tracking.
+              {isNe
+                ? 'नेपालका सुरक्षा निकाय र राज्य संरचनाद्वारा गरिएका प्रमुख ऐतिहासिक हस्तक्षेप तथा संस्थागत विकासको समयरेखा।'
+                : "A definitive timeline of crucial interventions and structural formations by Nepal's security apparatus and government bodies. Organized for accurate historical tracking."}
             </p>
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
-            {EXPLORER_HISTORY.map((agency, i) => (
+            {activeHistory.map((agency, i) => (
               <div key={i} className="card" style={{ borderTop: `4px solid ${agency.color}` }}>
                 <h4 style={{ margin: '0 0 16px 0', color: agency.color }}>{agency.agency}</h4>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>

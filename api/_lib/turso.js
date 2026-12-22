@@ -1,6 +1,7 @@
 import { createClient } from '@libsql/client';
 
 let schemaPromise = null;
+const translationSchemaPromises = new WeakMap();
 
 export function getTursoConfig() {
   const url = process.env.TURSO_DATABASE_URL?.trim();
@@ -78,4 +79,51 @@ export async function ensureSchema(client) {
     throw err;
   });
   return schemaPromise;
+}
+
+export async function ensureTranslationSchema(client) {
+  if (!client || typeof client.execute !== 'function') {
+    throw new Error('Invalid Turso/LibSQL client');
+  }
+
+  const cached = translationSchemaPromises.get(client);
+  if (cached) return cached;
+
+  const run = (async () => {
+    await client.execute(`
+      CREATE TABLE IF NOT EXISTS article_translations (
+        article_id     TEXT PRIMARY KEY,
+        source_hash    TEXT NOT NULL,
+        title_ne       TEXT NOT NULL,
+        description_ne TEXT,
+        provider       TEXT DEFAULT 'gemini',
+        updated_at     INTEGER NOT NULL DEFAULT (unixepoch())
+      )
+    `);
+
+    // Safe migration if article_translations pre-existed without source_hash
+    try {
+      const info = await client.execute('PRAGMA table_info(article_translations)');
+      const cols = new Set((info?.rows || []).map(r => r.name));
+      if (cols.size > 0) {
+        if (!cols.has('source_hash')) {
+          await client.execute("ALTER TABLE article_translations ADD COLUMN source_hash TEXT NOT NULL DEFAULT ''");
+        }
+        if (!cols.has('provider')) {
+          await client.execute("ALTER TABLE article_translations ADD COLUMN provider TEXT DEFAULT 'gemini'");
+        }
+        if (!cols.has('updated_at')) {
+          await client.execute('ALTER TABLE article_translations ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0');
+        }
+      }
+    } catch {
+      // Ignore PRAGMA errors on lightweight/mock clients
+    }
+  })().catch((err) => {
+    translationSchemaPromises.delete(client);
+    throw err;
+  });
+
+  translationSchemaPromises.set(client, run);
+  return run;
 }
