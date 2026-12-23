@@ -65,9 +65,23 @@ function FeedSkeleton() {
   );
 }
 
+const INTL_WIRE_RE = /\b(reuters|associated press|ap news|al jazeera|bbc|cnn|tass|abc news|guardian|new york times|washington post|deutsche welle|\bdw\b|france 24|dailymaverick|daily maverick|greaterkashmir|greater kashmir|morungexpress|morung express|highlandpost|highland post|xinhua|bloomberg|afp)\b/i;
+const NEPAL_MENTION_RE = /\b(nepal|nepali|nepalese|kathmandu|pokhara|lalitpur|bhaktapur|biratnagar|birgunj|butwal|dharan|bharatpur|hetauda|nepalgunj|dhangadhi|janakpur|koshi|madhesh|bagmati|gandaki|lumbini|karnali|sudurpashchim|everest|sagarmatha|melamchi|ciaa|nrb|nepse|oli|deuba|prachanda|balen)\b|नेपाल|काठमाडौँ|पोखरा|ललितपुर|भक्तपुर|कोशी|मधेश|बागमती|गण्डकी|लुम्बिनी|कर्णाली|सुदूरपश्चिम/i;
+
+function isInternationalArticle(a) {
+  if (!a) return false;
+  const hay = `${a.title || ''} ${a.description || ''}`;
+  if (NEPAL_MENTION_RE.test(hay)) return false;
+  if (a.category === 'international' || a.province === 'International' || a.district === 'International') return true;
+  if (a.feedType === 'intl' || a.feed_type === 'intl') return true;
+  if (INTL_WIRE_RE.test(a.source || '')) return true;
+  return false;
+}
+
 export default function FrontPage({ articles = [], loading, setPage, backendOnline }) {
   const { openModal } = useModal();
   const { effectiveLang, isNe, setLang, t, formatNumber, localizeArticle, localizeArticles } = useLanguage();
+  const [regionTab, setRegionTab] = useState('all'); // 'all' | 'nepal' | 'international'
   const [activeCat, setActiveCat] = useState('all');
   const [province, setProvince] = useState('all');
   const [sortBy, setSortBy] = useState('latest');
@@ -78,7 +92,7 @@ export default function FrontPage({ articles = [], loading, setPage, backendOnli
 
   useEffect(() => {
     setVisibleCount(PAGE_STEP);
-  }, [activeCat, province, sortBy, search]);
+  }, [regionTab, activeCat, province, sortBy, search]);
 
   const toggleLike = useCallback((id) => {
     if (!id) return;
@@ -133,14 +147,29 @@ export default function FrontPage({ articles = [], loading, setPage, backendOnli
     }))
   ), [effectiveLang, t]);
 
+  const regionCounts = useMemo(() => {
+    let nepal = 0;
+    let intl = 0;
+    for (const a of articles) {
+      if (isInternationalArticle(a)) intl += 1;
+      else nepal += 1;
+    }
+    return { all: articles.length, nepal, international: intl };
+  }, [articles]);
+
   const filteredPosts = useMemo(() => {
     let list = articles;
+    if (regionTab === 'nepal') {
+      list = list.filter((a) => !isInternationalArticle(a));
+    } else if (regionTab === 'international') {
+      list = list.filter((a) => isInternationalArticle(a));
+    }
     if (activeCat === 'saved') {
       list = list.filter((a) => savedIds.has(a.id));
     } else if (activeCat !== 'all') {
       list = list.filter((a) => a.category === activeCat);
     }
-    if (province !== 'all') {
+    if (regionTab !== 'international' && province !== 'all') {
       list = list.filter((a) => a.province === province);
     }
     const q = search.trim().toLowerCase();
@@ -160,7 +189,7 @@ export default function FrontPage({ articles = [], loading, setPage, backendOnli
       });
     }
     return list;
-  }, [articles, activeCat, province, search, sortBy, savedIds, clusterLookup, localizeArticle]);
+  }, [articles, regionTab, activeCat, province, search, sortBy, savedIds, clusterLookup, localizeArticle]);
 
   const shownPosts = filteredPosts.slice(0, visibleCount);
   const remaining = Math.max(0, filteredPosts.length - shownPosts.length);
@@ -240,6 +269,73 @@ export default function FrontPage({ articles = [], loading, setPage, backendOnli
         </aside>
 
         <section className="fb-center-stream" aria-label={t('frontSub')}>
+          <div
+            role="tablist"
+            aria-label={isNe ? 'समाचार क्षेत्र छान्नुहोस्' : 'News sections'}
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+              gap: 8,
+              marginBottom: 12,
+              padding: 6,
+              borderRadius: 14,
+              background: 'var(--card-bg, var(--bg-2))',
+              border: '1px solid var(--border)',
+            }}
+          >
+            {[
+              { id: 'all', label: isNe ? 'सबै समाचार' : 'All News', icon: '✨', count: regionCounts.all },
+              { id: 'nepal', label: isNe ? 'नेपाल' : 'Nepal', icon: '🇳🇵', count: regionCounts.nepal },
+              { id: 'international', label: isNe ? 'अन्तर्राष्ट्रिय' : 'International', icon: '🌍', count: regionCounts.international },
+            ].map((tab) => {
+              const active = regionTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => {
+                    setRegionTab(tab.id);
+                    if (tab.id === 'international') setProvince('all');
+                  }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 6,
+                    padding: '9px 10px',
+                    borderRadius: 10,
+                    border: 'none',
+                    cursor: 'pointer',
+                    fontFamily: 'inherit',
+                    fontWeight: 700,
+                    fontSize: '0.86rem',
+                    whiteSpace: 'nowrap',
+                    background: active ? '#1a6aff' : 'transparent',
+                    color: active ? '#ffffff' : 'var(--text-2)',
+                    transition: 'background 0.15s ease, color 0.15s ease',
+                  }}
+                >
+                  <span aria-hidden="true">{tab.icon}</span>
+                  <span>{tab.label}</span>
+                  <span
+                    style={{
+                      fontSize: '0.72rem',
+                      fontWeight: 700,
+                      padding: '1px 6px',
+                      borderRadius: 999,
+                      background: active ? 'rgba(255,255,255,0.22)' : 'var(--bg-3, rgba(127,127,127,0.14))',
+                      color: active ? '#ffffff' : 'var(--text-3)',
+                    }}
+                  >
+                    {loading ? '…' : formatNumber(tab.count)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
           <div className="fb-control-bar">
             <div className="fb-search-row">
               <span aria-hidden="true">🔍</span>
@@ -273,19 +369,21 @@ export default function FrontPage({ articles = [], loading, setPage, backendOnli
                   🔥 {t('trending')}
                 </button>
               </div>
-              <select
-                className="fb-prov-select"
-                value={province}
-                onChange={(e) => setProvince(e.target.value)}
-                aria-label={t('allProvinces')}
-              >
-                <option value="all">{t('allProvinces')}</option>
-                {PROVINCES.map((p) => (
-                  <option key={p.code} value={p.name}>
-                    {localizeProvince(p.name, effectiveLang)}
-                  </option>
-                ))}
-              </select>
+              {regionTab !== 'international' && (
+                <select
+                  className="fb-prov-select"
+                  value={province}
+                  onChange={(e) => setProvince(e.target.value)}
+                  aria-label={t('allProvinces')}
+                >
+                  <option value="all">{t('allProvinces')}</option>
+                  {PROVINCES.map((p) => (
+                    <option key={p.code} value={p.name}>
+                      {localizeProvince(p.name, effectiveLang)}
+                    </option>
+                  ))}
+                </select>
+              )}
               <span className="fb-count-pill">
                 {loading ? t('loading') : `${formatNumber(filteredPosts.length)} ${t('posts')}`}
               </span>
