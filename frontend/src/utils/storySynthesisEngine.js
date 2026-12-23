@@ -261,40 +261,33 @@ export function buildOriginalStoryArticle(
   const figures = [...amountsSet];
   const locations = [...locsSet].slice(0, 4);
 
-  const keyTakeaways = [];
-  if (bodyParagraphs[0]) {
-    keyTakeaways.push(trimWords(bodyParagraphs[0].text, 165));
-  }
-  if (sources.length > 1) {
-    keyTakeaways.push(
-      isNe
-        ? `यो समाचार ${toDevanagariDigits(sources.length)} वटा स्वतन्त्र सञ्चारमाध्यम (${sources.slice(0, 4).join(', ')}) द्वारा पुष्टि गरिएको छ।`
-        : `Verified across ${sources.length} independent outlets: ${sources.slice(0, 4).join(', ')}.`
-    );
-  }
-  if (figures.length > 0) {
-    keyTakeaways.push(
-      isNe
-        ? `समाचारमा उल्लेखित प्रमुख आँकडा: ${figures.slice(0, 3).join(', ')}।`
-        : `Key figures cited in reporting: ${figures.slice(0, 3).join(', ')}.`
-    );
-  }
-  if (agencies.length > 0 && keyTakeaways.length < 4) {
-    keyTakeaways.push(
-      isNe
-        ? `सम्बन्धित निकाय: ${agencies.slice(0, 3).join(', ')}।`
-        : `Institutions mentioned: ${agencies.slice(0, 3).join(', ')}.`
-    );
-  }
-  if (bodyParagraphs.length >= 3 && keyTakeaways.length < 4) {
-    keyTakeaways.push(trimWords(bodyParagraphs[2].text, 155));
+  // Build clear, factual, non-redundant key takeaways from the actual report text
+  // (No robotic filler like "Verified across X outlets" or "Institutions mentioned")
+  const normKey = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().slice(0, 60);
+  const seenBullets = new Set([normKey(headline)]);
+  const allSentences = [];
+  for (const para of bodyParagraphs) {
+    const parts = String(para.text || '').match(/[^.!?।]+[.!?।]+/g) || [para.text];
+    for (const part of parts) {
+      const cleaned = String(part || '').replace(/\s+/g, ' ').trim();
+      if (cleaned.length < 35) continue;
+      allSentences.push(cleaned);
+    }
   }
 
-  const deck = bodyParagraphs[0]
-    ? trimWords(bodyParagraphs[0].text, 185)
-    : isNe
-      ? `${toDevanagariDigits(sources.length)} स्रोतहरूको रिपोर्टबाट संकलित विस्तृत समाचार।`
-      : `Compiled from ${sources.length} verified outlet${sources.length === 1 ? '' : 's'} by the Nepal Civic Intelligence Desk.`;
+  const deck = allSentences[0]
+    ? trimWords(allSentences[0], 210)
+    : (bodyParagraphs[0] ? trimWords(bodyParagraphs[0].text, 210) : headline);
+  seenBullets.add(normKey(deck));
+
+  const keyTakeaways = [];
+  for (const sent of allSentences.slice(1)) {
+    const k = normKey(sent);
+    if (!k || seenBullets.has(k)) continue;
+    seenBullets.add(k);
+    keyTakeaways.push(trimWords(sent, 165));
+    if (keyTakeaways.length >= 3) break;
+  }
 
   const sourceReports = ordered.slice(0, 8).map((a) => ({
     id: a.id,

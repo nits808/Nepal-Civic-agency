@@ -33,6 +33,35 @@ export default async function handler(req, res) {
       }
     }
 
+    // Safe same-origin image proxy for Social Studio canvas export (avoids CORS taint, stays within 12 Vercel functions)
+    if (req.query?.mode === 'img') {
+      const MAX_IMG_BYTES = 3 * 1024 * 1024;
+      const imgRes = await safeFetch(
+        target,
+        {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+            Accept: 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8,*/*;q=0.1',
+          },
+          signal: AbortSignal.timeout(7000),
+        },
+        { maxRedirects: 4, maxBytes: MAX_IMG_BYTES }
+      );
+      const ct = (imgRes.headers.get('content-type') || '').toLowerCase();
+      if (!imgRes.ok || !ct.startsWith('image/')) {
+        await imgRes.body?.cancel().catch(() => {});
+        return res.status(415).send('Upstream URL is not an image');
+      }
+      const ab = await imgRes.arrayBuffer();
+      if (ab.byteLength > MAX_IMG_BYTES) {
+        return res.status(413).send('Image too large');
+      }
+      res.setHeader('Content-Type', ct.split(';')[0]);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, s-maxage=86400, stale-while-revalidate=604800');
+      return res.status(200).send(Buffer.from(ab));
+    }
+
     const fetchRes = await safeFetch(
       target,
       {

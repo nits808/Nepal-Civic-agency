@@ -170,19 +170,13 @@ function drawImageCover(ctx, img, x, y, w, h) {
   ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
 }
 
-/**
- * Loads an image safely for canvas export (anonymous CORS).
- * Local blob:/data: URLs always load untainted. Remote URLs that block
- * CORS fail gracefully without tainting the canvas so Download PNG works.
- */
-export function loadSocialCardImage(url) {
-  if (!url || typeof url !== 'string') return Promise.resolve(null);
+function loadSingleImage(src, { anonymous = false, timeoutMs = 6000 } = {}) {
   return new Promise((resolve) => {
     const img = new Image();
-    if (!url.startsWith('data:') && !url.startsWith('blob:')) {
+    if (anonymous && !src.startsWith('data:') && !src.startsWith('blob:')) {
       img.crossOrigin = 'anonymous';
     }
-    const timer = setTimeout(() => resolve(null), 5000);
+    const timer = setTimeout(() => resolve(null), timeoutMs);
     img.onload = () => {
       clearTimeout(timer);
       resolve(img.naturalWidth > 0 ? img : null);
@@ -191,8 +185,35 @@ export function loadSocialCardImage(url) {
       clearTimeout(timer);
       resolve(null);
     };
-    img.src = url;
+    img.src = src;
   });
+}
+
+/**
+ * Loads an image safely for canvas export with ZERO CORS taint errors.
+ * External http(s) URLs go through our same-origin /api/rss?mode=img proxy
+ * (because most Nepali news sites omit Access-Control-Allow-Origin headers).
+ */
+export async function loadSocialCardImage(url) {
+  if (!url || typeof url !== 'string') return null;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+
+  // Local data:, blob:, or same-origin /images/... assets always load untainted
+  if (trimmed.startsWith('data:') || trimmed.startsWith('blob:') || trimmed.startsWith('/')) {
+    return loadSingleImage(trimmed, { anonymous: false });
+  }
+
+  // Try same-origin SSRF-protected image proxy first so canvas PNG export ALWAYS succeeds
+  if (/^https?:\/\//i.test(trimmed)) {
+    const proxyUrl = `/api/rss?mode=img&url=${encodeURIComponent(trimmed)}`;
+    const proxied = await loadSingleImage(proxyUrl, { anonymous: false, timeoutMs: 7000 });
+    if (proxied) return proxied;
+    // Direct CORS fallback just in case proxy isn't reachable in dev
+    return loadSingleImage(trimmed, { anonymous: true, timeoutMs: 4000 });
+  }
+
+  return null;
 }
 
 export function renderSocialCardPng(canvas, payload = {}, formatKey = 'square', theme = 'dark', loadedImage = null) {

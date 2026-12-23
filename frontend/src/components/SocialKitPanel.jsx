@@ -7,6 +7,7 @@ import {
 } from '../utils/socialPostEngine.js';
 import { fetchOriginalArticleImage, canLookupOgImage } from '../utils/ogImageClient.js';
 import { fetchAiStorySummary } from '../utils/aiSummaryClient.js';
+import { FALLBACK_IMAGES } from '../data.js';
 
 const KICKER_OPTIONS = ['NEPAL BRIEF', 'MUST KNOW', 'DEEP DIVE', 'EXPLAINED', 'BREAKING'];
 
@@ -116,6 +117,11 @@ export default function SocialKitPanel({
         if (ogUrl && active) {
           img = await loadSocialCardImage(ogUrl);
         }
+      }
+      // Guarantee the card ALWAYS has a crisp visual (never a plain empty card)
+      if (!img && !customPhotoUrl) {
+        const fallbackSvg = FALLBACK_IMAGES[payload.category] || '/images/default-fallback.svg';
+        img = await loadSocialCardImage(fallbackSvg);
       }
       if (active) setLoadedImg(img);
     }
