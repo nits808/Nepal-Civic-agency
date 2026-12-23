@@ -70,7 +70,7 @@ export default function SocialKitPanel({
     if (!payload || polishing) return;
     const targetLang = langOverride || cardLang;
     setPolishing(true);
-    setStatusMsg(targetLang === 'ne' ? 'AI le Nepali brief banaundai xa…' : 'Polishing full article summary with AI…');
+    setStatusMsg(targetLang === 'ne' ? 'Generating Nepali brief with AI…' : 'Polishing full article summary with AI…');
     try {
       const res = await fetchAiStorySummary({
         cacheId: `studio:${payload.id || payload.title?.slice(0, 48)}`,

@@ -16,6 +16,19 @@ import { buildDeepLink } from './utils/socialPostEngine.js';
 const CUSTOM_CASES_KEY = 'ncig_custom_cases_v1';
 const VALID_TABS = ['studio', 'sources', 'cases', 'briefing'];
 
+const INTL_WIRE_RE = /\b(reuters|associated press|ap news|al jazeera|bbc|cnn|tass|abc news|guardian|new york times|washington post|deutsche welle|\bdw\b|france 24|dailymaverick|daily maverick|greaterkashmir|greater kashmir|morungexpress|morung express|highlandpost|highland post|xinhua|bloomberg|afp)\b/i;
+const NEPAL_MENTION_RE = /\b(nepal|nepali|nepalese|kathmandu|pokhara|lalitpur|bhaktapur|biratnagar|birgunj|butwal|dharan|bharatpur|hetauda|nepalgunj|dhangadhi|janakpur|koshi|madhesh|bagmati|gandaki|lumbini|karnali|sudurpashchim|everest|sagarmatha|melamchi|ciaa|nrb|nepse|oli|deuba|prachanda|balen)\b|नेपाल|काठमाडौँ|पोखरा|ललितपुर|भक्तपुर|कोशी|मधेश|बागमती|गण्डकी|लुम्बिनी|कर्णाली|सुदूरपश्चिम/i;
+
+function isInternationalArticle(a) {
+  if (!a) return false;
+  const hay = `${a.title || ''} ${a.description || ''}`;
+  if (NEPAL_MENTION_RE.test(hay)) return false;
+  if (a.category === 'international' || a.province === 'International' || a.district === 'International') return true;
+  if (a.feedType === 'intl' || a.feed_type === 'intl') return true;
+  if (INTL_WIRE_RE.test(a.source || '')) return true;
+  return false;
+}
+
 function readEditorHashParams() {
   if (typeof window === 'undefined') return new URLSearchParams();
   const raw = window.location.hash.replace(/^#\/?/, '');
@@ -66,6 +79,7 @@ export function EditorWorkstationPage({ articles = [], feedStatus = {}, refetch,
     initialParams.get('brief') === 'ne' ? 'ne' : 'en'
   );
   const [selectedCaseId, setSelectedCaseId] = useState(() => initialParams.get('case') || EXPLORER_CASES[0]?.id || '');
+  const [storyRegion, setStoryRegion] = useState('all'); // 'all' | 'nepal' | 'international'
   const [storyQuery, setStoryQuery] = useState('');
   const [exportStatus, setExportStatus] = useState('');
 
@@ -119,14 +133,31 @@ export function EditorWorkstationPage({ articles = [], feedStatus = {}, refetch,
     [isEditor, articles]
   );
 
+  const storyRegionCounts = useMemo(() => {
+    if (!isEditor) return { all: 0, nepal: 0, international: 0 };
+    let nepal = 0;
+    let intl = 0;
+    for (const a of articles) {
+      if (isInternationalArticle(a)) intl += 1;
+      else nepal += 1;
+    }
+    return { all: articles.length, nepal, international: intl };
+  }, [isEditor, articles]);
+
   const filteredStories = useMemo(() => {
     if (!isEditor) return [];
+    let list = articles;
+    if (storyRegion === 'nepal') {
+      list = list.filter((a) => !isInternationalArticle(a));
+    } else if (storyRegion === 'international') {
+      list = list.filter((a) => isInternationalArticle(a));
+    }
     const q = storyQuery.trim().toLowerCase();
-    const list = q
-      ? articles.filter((a) => `${a.title || ''} ${a.source || ''} ${a.category || ''}`.toLowerCase().includes(q))
-      : articles;
+    if (q) {
+      list = list.filter((a) => `${a.title || ''} ${a.source || ''} ${a.category || ''}`.toLowerCase().includes(q));
+    }
     return list.slice(0, 40);
-  }, [isEditor, articles, storyQuery]);
+  }, [isEditor, articles, storyRegion, storyQuery]);
 
   const activeStoryPayload = useMemo(() => {
     if (!isEditor) return null;
@@ -158,16 +189,20 @@ export function EditorWorkstationPage({ articles = [], feedStatus = {}, refetch,
         url: buildDeepLink({ kind: 'case', id: found.id }),
       };
     }
-    const targetId = selectedStoryId || articles[0]?.id;
+    const inFiltered = filteredStories.some((a) => String(a.id) === String(selectedStoryId));
+    const targetId = inFiltered ? selectedStoryId : (filteredStories[0]?.id || articles[0]?.id);
     const rawArticle = articles.find((a) => String(a.id) === String(targetId)) || null;
     const synthesized = targetId ? buildOriginalStoryArticle(targetId, articles) : null;
     if (!synthesized?.socialPayload) return null;
+    const fullNarrative = synthesized.bodyParagraphs?.slice(0, 4).map((p) => p.text).join('\n\n') || synthesized.deck || '';
     return {
       ...synthesized.socialPayload,
+      summary: synthesized.deck || synthesized.socialPayload.summary,
+      detailedSummary: fullNarrative || synthesized.socialPayload.summary,
       imageUrl: synthesized.leadImageUrl || rawArticle?.imageUrl || '',
       articleUrl: rawArticle?.link || synthesized.sourceReports?.[0]?.url || '',
     };
-  }, [isEditor, studioMode, selectedBriefLang, selectedCaseId, selectedStoryId, briefEn, briefNe, enrichedCases, articles]);
+  }, [isEditor, studioMode, selectedBriefLang, selectedCaseId, selectedStoryId, filteredStories, briefEn, briefNe, enrichedCases, articles]);
 
   const trackEmergingCase = (em) => {
     const next = {
@@ -325,6 +360,25 @@ export function EditorWorkstationPage({ articles = [], feedStatus = {}, refetch,
 
             {studioMode === 'story' && (
               <>
+                <div className="ed-mode-pills" style={{ marginBottom: 10 }}>
+                  {[
+                    { id: 'all', label: `All (${storyRegionCounts.all})` },
+                    { id: 'nepal', label: `🇳🇵 Nepal (${storyRegionCounts.nepal})` },
+                    { id: 'international', label: `🌍 Intl (${storyRegionCounts.international})` },
+                  ].map((sec) => (
+                    <button
+                      key={sec.id}
+                      type="button"
+                      className={`chip ${storyRegion === sec.id ? 'on' : ''}`}
+                      onClick={() => {
+                        setStoryRegion(sec.id);
+                        setSelectedStoryId('');
+                      }}
+                    >
+                      {sec.label}
+                    </button>
+                  ))}
+                </div>
                 <input
                   type="search"
                   className="ed-input"
@@ -335,7 +389,7 @@ export function EditorWorkstationPage({ articles = [], feedStatus = {}, refetch,
                 />
                 <div className="ed-picker-list">
                   {filteredStories.map((a) => {
-                    const active = (selectedStoryId || articles[0]?.id) === a.id;
+                    const active = (activeStoryPayload?.id || filteredStories[0]?.id) === a.id;
                     return (
                       <button
                         key={a.id}
@@ -348,6 +402,11 @@ export function EditorWorkstationPage({ articles = [], feedStatus = {}, refetch,
                       </button>
                     );
                   })}
+                  {filteredStories.length === 0 && (
+                    <div style={{ padding: 14, textAlign: 'center', color: 'var(--text-3)', fontSize: '0.84rem' }}>
+                      No stories match this filter.
+                    </div>
+                  )}
                 </div>
               </>
             )}
