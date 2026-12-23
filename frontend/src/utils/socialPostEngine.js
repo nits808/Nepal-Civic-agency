@@ -78,8 +78,8 @@ function trimToLength(str, max) {
 
 export function buildSocialCaptions(payload = {}) {
   const title = String(payload.title || 'Latest Nepal Civic Update').trim();
-  const summary = String(payload.summary || '').replace(/\s+/g, ' ').trim();
-  const bullets = Array.isArray(payload.bullets) ? payload.bullets.filter(Boolean).slice(0, 3) : [];
+  const fullSummary = String(payload.detailedSummary || payload.summary || '').replace(/\r\n/g, '\n').trim();
+  const shortSummary = String(payload.summary || fullSummary).replace(/\s+/g, ' ').trim();
   const whyItMatters = String(payload.whyItMatters || '').trim();
   const cat = payload.category || 'politics';
   const catTags = CAT_HASHTAGS[cat] || '#NepalUpdates';
@@ -87,17 +87,14 @@ export function buildSocialCaptions(payload = {}) {
   const tags = isNe ? `#नेपाल #नेपालसमाचार #NepalCivicIntelligence` : `#Nepal #NepalNews ${catTags} #Explained`;
   const link = buildDeepLink(payload);
 
-  // Facebook — scroll-stopping hook + easy-to-read breakdown + follow CTA
+  // Facebook — headline + full clear summary + follow CTA
   const fbParts = [
-    isNe ? `📌 ${title}` : `📌 ${title}`,
-    summary ? trimToLength(summary, 300) : '',
-    bullets.length
-      ? (isNe ? 'मुख्य बुँदाहरू:\n' : 'Quick breakdown:\n') + bullets.map((b, i) => `0${i + 1}. ${trimToLength(b, 150)}`).join('\n')
-      : '',
-    whyItMatters ? `${isNe ? 'किन महत्त्वपूर्ण छ?' : 'Why it matters:'} ${trimToLength(whyItMatters, 180)}` : '',
+    `📌 ${title}`,
+    fullSummary ? trimToLength(fullSummary, 900) : '',
+    whyItMatters ? `${isNe ? 'किन महत्त्वपूर्ण छ?' : 'Why it matters:'} ${trimToLength(whyItMatters, 200)}` : '',
     isNe
       ? `👉 पूरा विवरण पढ्नुहोस्:\n${link}\n\nसजिलो र स्पष्ट समाचारका लागि ${BRAND_NAME} फलो गर्नुहोस् र यो पोस्ट सेभ गर्नुहोस्।`
-      : `👉 Read the full clear brief:\n${link}\n\nFollow ${BRAND_NAME} for simple, no-fluff updates every day. Save this post for later.`,
+      : `👉 Read full coverage:\n${link}\n\nFollow ${BRAND_NAME} for simple, no-fluff updates every day. Save this post for later.`,
     tags,
   ].filter(Boolean);
   const facebook = fbParts.join('\n\n');
@@ -107,12 +104,11 @@ export function buildSocialCaptions(payload = {}) {
   const maxTitleLen = Math.max(40, 280 - xSuffix.length - 4);
   const x = `${trimToLength(title, maxTitleLen)}${xSuffix}`.slice(0, 280);
 
-  // LinkedIn — Smart Brevity executive style
+  // LinkedIn — crisp narrative summary
   const liParts = [
     title,
-    summary ? trimToLength(summary, 340) : '',
-    bullets.length ? `${isNe ? 'मुख्य तथ्यहरू:' : 'The big picture:'}\n${bullets.map((b, i) => `0${i + 1}. ${trimToLength(b, 160)}`).join('\n')}` : '',
-    whyItMatters ? `${isNe ? 'प्रभाव:' : 'Why it matters:'} ${trimToLength(whyItMatters, 180)}` : '',
+    fullSummary ? trimToLength(fullSummary, 1000) : '',
+    whyItMatters ? `${isNe ? 'प्रभाव:' : 'Why it matters:'} ${trimToLength(whyItMatters, 200)}` : '',
     isNe ? `पूरा विश्लेषण पढ्नुहोस्: ${link}` : `Read the full brief on ${BRAND_NAME}: ${link}`,
     tags,
   ].filter(Boolean);
@@ -121,9 +117,8 @@ export function buildSocialCaptions(payload = {}) {
   // WhatsApp / Viber / Telegram — bold readable quick share
   const waParts = [
     `*${title}*`,
-    summary ? trimToLength(summary, 240) : '',
-    bullets.length ? bullets.map((b, i) => `0${i + 1}. ${trimToLength(b, 120)}`).join('\n') : '',
-    whyItMatters ? `_${isNe ? 'किन महत्त्वपूर्ण छ' : 'Why it matters'}: ${trimToLength(whyItMatters, 140)}_` : '',
+    shortSummary ? trimToLength(shortSummary, 420) : '',
+    whyItMatters ? `_${isNe ? 'किन महत्त्वपूर्ण छ' : 'Why it matters'}: ${trimToLength(whyItMatters, 160)}_` : '',
     isNe ? `पूरा पढ्नुहोस्: ${link}` : `Read full story: ${link}`,
   ].filter(Boolean);
   const whatsapp = waParts.join('\n\n');
@@ -358,46 +353,24 @@ export function renderSocialCardPng(canvas, payload = {}, formatKey = 'square', 
   ctx.fillRect(pad, y, 88, 5);
   y += isWide ? 28 : 34;
 
-  // 4. Smart Brevity Summary + Numbered Takeaways + Curiosity Hook Box
-  const bodyFontSize = isWide ? 19 : isStory ? 28 : (hasPhoto ? 23 : 27);
-  const summaryText = String(payload.summary || '').replace(/\s+/g, ' ').trim();
-  const bullets = Array.isArray(payload.bullets) ? payload.bullets.filter(Boolean).slice(0, isStory ? 3 : isWide ? 0 : 2) : [];
+  // 4. Full, Clear Summary covering the headline (no confusing bullet takeaways)
+  const bodyFontSize = isWide ? 19 : isStory ? 29 : (hasPhoto ? 23 : 26);
+  const summaryText = String(payload.detailedSummary || payload.summary || '').replace(/\s+/g, ' ').trim();
   const whyText = String(payload.whyItMatters || '').trim();
   const bottomLimit = height - footerH - (isWide ? 42 : 52);
 
   if (summaryText) {
     ctx.font = `500 ${bodyFontSize}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
     ctx.fillStyle = isDark ? '#dbe4f0' : '#1e293b';
-    const maxSLines = isWide ? 3 : isStory ? 4 : (hasPhoto ? 3 : 4);
+    const maxSLines = isWide ? 5 : isStory ? 11 : (hasPhoto ? 7 : 9);
+    const reserveForWhy = whyText ? (isWide ? 68 : 96) : 0;
     const sLines = wrapCanvasText(ctx, summaryText, textAreaW, maxSLines);
     for (const sl of sLines) {
-      if (y > bottomLimit) break;
+      if (y > bottomLimit - reserveForWhy) break;
       ctx.fillText(sl, pad, y);
-      y += bodyFontSize * 1.38;
+      y += bodyFontSize * 1.4;
     }
     y += isWide ? 12 : 18;
-  }
-
-  // Numbered 01 / 02 / 03 points for effortless mobile reading
-  if (bullets.length > 0 && !isWide && y < bottomLimit - 36) {
-    const bFont = isStory ? 24 : 20;
-    for (let i = 0; i < bullets.length; i++) {
-      if (y > bottomLimit - 24) break;
-      const numLabel = `0${i + 1}`;
-      ctx.font = `900 ${bFont}px "JetBrains Mono", Inter, monospace`;
-      ctx.fillStyle = accent;
-      ctx.fillText(numLabel, pad, y);
-
-      ctx.font = `600 ${bFont}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
-      ctx.fillStyle = isDark ? '#cbd5e1' : '#334155';
-      const bLines = wrapCanvasText(ctx, bullets[i], textAreaW - 44, 2);
-      for (const bl of bLines) {
-        if (y > bottomLimit - 10) break;
-        ctx.fillText(bl, pad + 44, y);
-        y += bFont * 1.34;
-      }
-      y += 10;
-    }
   }
 
   // Curiosity Hook / "WHY IT MATTERS" callout bar (drives saves & follows!)

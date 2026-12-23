@@ -46,7 +46,8 @@ export default function SocialKitPanel({
       lang: cardLang,
       kicker,
       summary: aiPolish?.summary || payload.summary,
-      bullets: aiPolish?.keyPoints?.length ? aiPolish.keyPoints : payload.bullets,
+      detailedSummary: aiPolish?.detailedSummary || aiPolish?.summary || payload.detailedSummary || payload.summary,
+      bullets: [],
       whyItMatters: aiPolish?.whyItMatters || payload.whyItMatters || '',
     };
   }, [payload, cardLang, kicker, aiPolish]);

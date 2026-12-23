@@ -365,11 +365,11 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
             </figcaption>
           </figure>
 
-          {((aiSummary?.keyPoints?.length > 0) || story.keyTakeaways.length > 0) && (
+          {(aiSummary?.detailedSummary || aiSummary?.summary || story.deck) && (
             <aside className="st-takeaways">
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                <h2 style={{ margin: 0 }}>{isNe ? 'मुख्य बुँदाहरू' : 'Key Takeaways'}</h2>
-                {aiSummary?.keyPoints?.length > 0 && (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+                <h2 style={{ margin: 0 }}>{isNe ? 'पूर्ण सारांश' : 'Summary'}</h2>
+                {aiSummary?.detailedSummary && (
                   <span
                     style={{
                       fontSize: '0.68rem',
@@ -382,17 +382,21 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
                       border: '1px solid rgba(26, 106, 255, 0.22)',
                     }}
                   >
-                    {isNe ? 'एआई संक्षेप' : 'AI Summary'}
+                    {isNe ? 'विस्तृत सारांश' : 'Full Summary'}
                   </span>
                 )}
               </div>
-              <ul>
-                {(aiSummary?.keyPoints?.length > 0 ? aiSummary.keyPoints : story.keyTakeaways).map((point, i) => (
-                  <li key={i}>{point}</li>
+              {(aiSummary?.detailedSummary || aiSummary?.summary || story.bodyParagraphs?.slice(0, 3).map(p => p.text).join('\n\n') || story.deck)
+                .split(/\n{2,}/)
+                .map((p) => p.trim())
+                .filter(Boolean)
+                .map((para, i) => (
+                  <p key={i} style={{ margin: i === 0 ? 0 : '10px 0 0', lineHeight: 1.68, color: 'var(--text-1)' }}>
+                    {para}
+                  </p>
                 ))}
-              </ul>
               {aiSummary?.whyItMatters && (
-                <p style={{ margin: '10px 0 0', fontSize: '0.86rem', color: 'var(--text-2)', borderTop: '1px solid var(--border)', paddingTop: 8 }}>
+                <p style={{ margin: '12px 0 0', fontSize: '0.88rem', color: 'var(--text-2)', borderTop: '1px solid var(--border)', paddingTop: 10 }}>
                   <strong>{isNe ? 'किन महत्त्वपूर्ण छ: ' : 'Why it matters: '}</strong>
                   {aiSummary.whyItMatters}
                 </p>
