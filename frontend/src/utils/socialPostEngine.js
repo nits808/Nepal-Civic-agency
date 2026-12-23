@@ -680,9 +680,9 @@ export function renderCarouselSlidePng(canvas, payload = {}, slideIndex = 1, for
     ctx.fillText(ctaFit.text, pad, height - footerH / 2 + 7);
   };
 
-  // ── SLIDE 1: HOOK COVER ──────────────────────────────────────────
+  // ── SLIDE 1: HOOK COVER (Rich & Full) ────────────────────────────
   if (slideIndex === 1) {
-    const heroH = hasPhoto ? Math.round(height * (isWide ? 0.52 : 0.56)) : 0;
+    const heroH = hasPhoto ? Math.round(height * (isWide ? 0.5 : 0.52)) : 0;
     if (hasPhoto) {
       ctx.save();
       ctx.beginPath();
@@ -704,152 +704,236 @@ export function renderCarouselSlidePng(canvas, payload = {}, slideIndex = 1, for
 
     drawHeader(hasPhoto);
 
-    const titleSize = isWide ? 42 : isStory ? 62 : 54;
+    const titleSize = isWide ? 40 : isStory ? 60 : 52;
     ctx.font = `900 ${titleSize}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
     ctx.fillStyle = isDark ? '#ffffff' : '#0f172a';
-    const tLines = wrapCanvasText(ctx, payload.title || '', contentW, isWide ? 2 : 4);
-    let y = hasPhoto ? heroH + (isWide ? 34 : 52) : (isWide ? 160 : 320);
+    const tLines = wrapCanvasText(ctx, payload.title || '', contentW, isWide ? 2 : 3);
+    let y = hasPhoto ? heroH + (isWide ? 30 : 44) : (isWide ? 148 : 260);
     for (const line of tLines) {
       ctx.fillText(line, pad, y);
       y += titleSize * 1.18;
     }
 
-    // Highlight stat badge if present
+    // Accent bar
+    y += 8;
+    ctx.fillStyle = accent;
+    ctx.fillRect(pad, y, 96, 5);
+    y += isWide ? 26 : 36;
+
+    // 2-3 line curiosity hook summary so Slide 1 feels complete and engaging
+    const hookSummary = String(payload.summary || payload.detailedSummary || '').replace(/\s+/g, ' ').trim();
     const firstStat = Array.isArray(payload.stats) ? payload.stats.find((s) => s && s.value) : null;
-    if (firstStat && y < height - footerH - 80) {
-      y += 18;
+    const reserveStat = firstStat ? (isWide ? 56 : 74) : 0;
+    if (hookSummary && y < height - footerH - reserveStat - 32) {
+      const sSize = isWide ? 20 : isStory ? 30 : 25;
+      ctx.font = `500 ${sSize}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
+      ctx.fillStyle = isDark ? '#cbd5e1' : '#334155';
+      const sLines = wrapCanvasText(ctx, hookSummary, contentW, isWide ? 2 : isStory ? 5 : 3);
+      for (const sl of sLines) {
+        if (y > height - footerH - reserveStat - 18) break;
+        ctx.fillText(sl, pad, y);
+        y += sSize * 1.38;
+      }
+    }
+
+    // Anchored key stat pill right above footer
+    if (firstStat) {
+      const statH = isWide ? 44 : 56;
+      const statY = height - footerH - statH - 22;
       const statStr = `${firstStat.value}${firstStat.label ? `  ·  ${firstStat.label}` : ''}`;
-      ctx.font = `800 ${isWide ? 20 : 24}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
-      const sw = Math.min(contentW, ctx.measureText(statStr).width + 36);
-      ctx.fillStyle = `${accent}26`;
+      const statFit = fitSingleLineText(ctx, statStr, contentW - 36, isWide ? 20 : 24, 15, 800, 'Inter, system-ui, "Noto Sans Devanagari", sans-serif');
+      const sw = Math.min(contentW, ctx.measureText(statFit.text).width + 38);
+      ctx.fillStyle = isDark ? `${accent}26` : `${accent}18`;
       ctx.beginPath();
-      ctx.roundRect(pad, y, sw, isWide ? 42 : 50, 12);
+      ctx.roundRect(pad, statY, sw, statH, 12);
       ctx.fill();
       ctx.strokeStyle = accent;
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.fillStyle = isDark ? '#f8fafc' : '#0f172a';
-      ctx.fillText(statStr, pad + 18, y + (isWide ? 28 : 34));
+      ctx.fillText(statFit.text, pad + 19, statY + (isWide ? 29 : 36));
     }
 
     drawFooter(isNe ? 'विवरणका लागि स्वाइप गर्नुहोस् →' : 'Swipe for full story →');
     return;
   }
 
-  // ── SLIDE 2: FULL CLEAR SUMMARY ──────────────────────────────────
+  // ── SLIDE 2: FULL CLEAR SUMMARY (Magazine Layout) ────────────────
   if (slideIndex === 2) {
-    const headerY = drawHeader(false);
-    let y = headerY + (isWide ? 56 : 78);
+    // Subtle top photo strip so Slide 2 shares visual continuity with Slide 1
+    const stripH = hasPhoto && !isWide ? Math.round(height * 0.19) : 0;
+    if (stripH > 0) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, width, stripH);
+      ctx.clip();
+      ctx.globalAlpha = isDark ? 0.42 : 0.32;
+      drawImageCover(ctx, loadedImage, 0, 0, width, stripH);
+      ctx.restore();
+      const fade = ctx.createLinearGradient(0, 0, 0, stripH);
+      fade.addColorStop(0, 'rgba(5,10,20,0.68)');
+      fade.addColorStop(1, isDark ? '#0f1829' : '#f1f5f9');
+      ctx.fillStyle = fade;
+      ctx.fillRect(0, 0, width, stripH);
+    }
 
-    ctx.font = `800 ${isWide ? 20 : 24}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
+    const headerY = drawHeader(stripH > 0);
+    let y = (stripH > 0 ? stripH + 46 : headerY + (isWide ? 56 : 74));
+
+    // Section kicker
+    ctx.font = `800 ${isWide ? 19 : 22}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
     ctx.fillStyle = accent;
     ctx.fillText(isNe ? 'पूरा सारांश' : 'THE FULL STORY', pad, y);
-    y += 18;
+    y += 16;
     ctx.fillStyle = accent;
-    ctx.fillRect(pad, y, 96, 5);
-    y += isWide ? 42 : 58;
+    ctx.fillRect(pad, y, 92, 5);
+    y += isWide ? 44 : 56;
+
+    // Context headline echo (subtle, keeps Slide 2 grounded)
+    const miniTitle = fitSingleLineText(ctx, payload.title || '', contentW, isWide ? 22 : 26, 17, 800, 'Inter, system-ui, "Noto Sans Devanagari", sans-serif');
+    ctx.fillStyle = isDark ? '#f1f5f9' : '#0f172a';
+    ctx.fillText(miniTitle.text, pad, y);
+    y += isWide ? 34 : 44;
 
     const fullText = String(payload.detailedSummary || payload.summary || '').replace(/\s+/g, ' ').trim();
-    const isDense = fullText.length > 500;
-    const bodySize = isWide
-      ? (isDense ? 22 : 26)
-      : isStory
-        ? (isDense ? 34 : 40)
-        : (isDense ? 28 : 33);
-    const lineH = bodySize * 1.48;
-    const availH = height - footerH - y - 40;
-    const maxLines = Math.max(3, Math.floor(availH / lineH));
+    const bottomSafe = height - footerH - 36;
+    const availH = Math.max(120, bottomSafe - y);
+
+    // Dynamically pick the largest comfortable font so Slide 2 fills nicely (never empty!)
+    let bodySize = isWide ? 26 : isStory ? 40 : 34;
+    const minBody = isWide ? 18 : 22;
+    let lines = [];
+    let lineH = bodySize * 1.46;
+    while (bodySize >= minBody) {
+      lineH = bodySize * 1.46;
+      ctx.font = `500 ${bodySize}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
+      const maxL = Math.max(3, Math.floor(availH / lineH));
+      lines = wrapCanvasText(ctx, fullText, contentW, maxL);
+      const joined = lines.join(' ');
+      if (joined.length >= fullText.length - 4 || bodySize === minBody) break;
+      bodySize -= 2;
+    }
+
+    // Soft glass editorial card behind body text so the slide feels structured and full
+    const cardPad = isWide ? 22 : 28;
+    const cardH = Math.min(availH, lines.length * lineH + cardPad * 2 - 8);
+    ctx.fillStyle = isDark ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.035)';
+    ctx.beginPath();
+    ctx.roundRect(pad - 10, y - 28, contentW + 20, Math.max(cardH, 120), 16);
+    ctx.fill();
+    ctx.strokeStyle = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
 
     ctx.font = `500 ${bodySize}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
     ctx.fillStyle = isDark ? '#e2e8f0' : '#1e293b';
-    const lines = wrapCanvasText(ctx, fullText, contentW, maxLines);
+    let ty = y + cardPad - 12;
     for (const ln of lines) {
-      ctx.fillText(ln, pad, y);
-      y += lineH;
+      if (ty > bottomSafe) break;
+      ctx.fillText(ln, pad + 8, ty);
+      ty += lineH;
     }
 
     drawFooter(isNe ? 'यो किन महत्त्वपूर्ण छ? स्वाइप →' : 'Why it matters — swipe →');
     return;
   }
 
-  // ── SLIDE 3: IMPACT, WHAT'S NEXT & FOLLOW CTA ────────────────────
+  // ── SLIDE 3: IMPACT, WHAT'S NEXT & FOLLOW CTA (Always Full) ──────
   const headerY = drawHeader(false);
-  let y = headerY + (isWide ? 56 : 86);
+  let y = headerY + (isWide ? 52 : 76);
 
-  const whyText = String(payload.whyItMatters || payload.summary || '').trim();
-  const nextText = String(payload.whatsNext || '').trim();
+  const summarySentences = String(payload.detailedSummary || payload.summary || '')
+    .match(/[^.!?।]+[.!?।]+/g) || [];
+  const whyText = String(payload.whyItMatters || summarySentences[0] || payload.summary || payload.title || '').trim();
+  const nextText = String(
+    payload.whatsNext || (summarySentences.length > 1 ? summarySentences[summarySentences.length - 1] : '')
+  ).trim();
   const statTiles = Array.isArray(payload.stats)
     ? payload.stats.filter((s) => s && String(s.value || '').trim()).slice(0, 3)
     : [];
 
   // Follow CTA card anchored above footer (compute first so nothing ever overlaps it!)
-  const ctaH = isWide ? 82 : 124;
-  const ctaY = height - footerH - ctaH - (isWide ? 20 : 34);
-  const contentLimit = ctaY - 24;
+  const ctaH = isWide ? 86 : 132;
+  const ctaY = height - footerH - ctaH - (isWide ? 18 : 30);
+  const contentLimit = ctaY - 26;
 
+  // Big "WHY IT MATTERS" editorial block
   if (whyText && y < contentLimit - 40) {
     ctx.font = `800 ${isWide ? 18 : 22}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
     ctx.fillStyle = accent;
     ctx.fillText(isNe ? 'किन महत्त्वपूर्ण छ' : 'WHY IT MATTERS', pad, y);
-    y += isWide ? 36 : 46;
+    y += 14;
+    ctx.fillStyle = accent;
+    ctx.fillRect(pad, y, 88, 5);
+    y += isWide ? 40 : 54;
 
-    const wSize = isWide ? 25 : isStory ? 36 : 30;
+    const wSize = isWide ? 26 : isStory ? 38 : 33;
     ctx.font = `700 ${wSize}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
     ctx.fillStyle = isDark ? '#ffffff' : '#0f172a';
-    for (const ln of wrapCanvasText(ctx, whyText, contentW, isWide ? 3 : 4)) {
+    for (const ln of wrapCanvasText(ctx, whyText, contentW, isWide ? 3 : 5)) {
       if (y > contentLimit - 20) break;
       ctx.fillText(ln, pad, y);
       y += wSize * 1.38;
     }
-    y += isWide ? 20 : 30;
+    y += isWide ? 20 : 34;
   }
 
+  // "WHAT'S NEXT" / "KEY CONTEXT" callout box
   if (nextText && y < contentLimit - 96) {
-    const nSize = isWide ? 19 : isStory ? 27 : 23;
-    ctx.font = `600 ${nSize}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
-    const nLines = wrapCanvasText(ctx, nextText, contentW - 44, isWide ? 2 : 3);
-    const boxH = nLines.length * (nSize * 1.38) + 60;
+    const nSize = isWide ? 19 : isStory ? 29 : 24;
+    ctx.font = `500 ${nSize}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
+    const nLines = wrapCanvasText(ctx, nextText, contentW - 48, isWide ? 2 : 4);
+    const boxH = nLines.length * (nSize * 1.38) + 68;
     if (y + boxH <= contentLimit) {
       ctx.fillStyle = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.05)';
       ctx.beginPath();
-      ctx.roundRect(pad, y, contentW, boxH, 14);
+      ctx.roundRect(pad, y, contentW, boxH, 16);
       ctx.fill();
       ctx.fillStyle = accent;
-      ctx.fillRect(pad, y, 7, boxH);
+      ctx.fillRect(pad, y, 8, boxH);
 
-      ctx.font = `800 ${isWide ? 15 : 17}px Inter, system-ui, sans-serif`;
-      ctx.fillText(isNe ? 'अब के हुन्छ' : "WHAT'S NEXT", pad + 24, y + 30);
+      ctx.font = `800 ${isWide ? 15 : 18}px Inter, system-ui, sans-serif`;
+      const boxLbl = payload.whatsNext
+        ? (isNe ? 'अब के हुन्छ' : "WHAT'S NEXT")
+        : (isNe ? 'मुख्य सन्दर्भ' : 'KEY CONTEXT');
+      ctx.fillText(boxLbl, pad + 26, y + 34);
 
       ctx.font = `500 ${nSize}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
       ctx.fillStyle = isDark ? '#e2e8f0' : '#1e293b';
-      let ny = y + 30 + nSize * 1.25;
+      let ny = y + 36 + nSize * 1.25;
       for (const ln of nLines) {
-        ctx.fillText(ln, pad + 24, ny);
+        ctx.fillText(ln, pad + 26, ny);
         ny += nSize * 1.38;
       }
-      y += boxH + (isWide ? 18 : 26);
+      y += boxH + (isWide ? 18 : 28);
     }
   }
 
-  if (statTiles.length > 0 && y + (isWide ? 70 : 88) <= contentLimit) {
+  // Stat tiles row anchored nicely above CTA
+  if (statTiles.length > 0 && y + (isWide ? 72 : 94) <= contentLimit) {
     const gap = 14;
     const tileW = (contentW - gap * (statTiles.length - 1)) / statTiles.length;
-    const tileH = isWide ? 70 : 88;
+    const tileH = isWide ? 72 : 94;
+    const tileY = Math.max(y, contentLimit - tileH - 6);
     statTiles.forEach((st, idx) => {
       const tx = pad + idx * (tileW + gap);
-      ctx.fillStyle = isDark ? `${accent}20` : `${accent}14`;
+      ctx.fillStyle = isDark ? `${accent}22` : `${accent}14`;
       ctx.beginPath();
-      ctx.roundRect(tx, y, tileW, tileH, 12);
+      ctx.roundRect(tx, tileY, tileW, tileH, 14);
       ctx.fill();
-      const valFit = fitSingleLineText(ctx, st.value, tileW - 24, isWide ? 22 : 25, 14, 900, 'Inter, system-ui, sans-serif');
+      ctx.strokeStyle = `${accent}55`;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      const valFit = fitSingleLineText(ctx, st.value, tileW - 24, isWide ? 22 : 26, 14, 900, 'Inter, system-ui, sans-serif');
       ctx.fillStyle = isDark ? '#ffffff' : '#0f172a';
-      ctx.fillText(valFit.text, tx + 12, y + 36);
+      ctx.fillText(valFit.text, tx + 14, tileY + (isWide ? 32 : 40));
       const lblFit = fitSingleLineText(ctx, st.label || '', tileW - 24, isWide ? 13 : 15, 11, 600, 'Inter, system-ui, "Noto Sans Devanagari", sans-serif');
       ctx.fillStyle = isDark ? '#94a3b8' : '#475569';
-      ctx.fillText(lblFit.text, tx + 12, y + 64);
+      ctx.fillText(lblFit.text, tx + 14, tileY + (isWide ? 56 : 70));
     });
   }
 
+  // Follow CTA card
   ctx.fillStyle = accent;
   ctx.beginPath();
   ctx.roundRect(pad, ctaY, contentW, ctaH, 16);
@@ -859,23 +943,23 @@ export function renderCarouselSlidePng(canvas, payload = {}, slideIndex = 1, for
     ctx,
     isNe ? 'स्पष्ट दैनिक समाचारका लागि फलो गर्नुहोस्' : 'Follow Nepal Civic Intelligence',
     contentW - 56,
-    isWide ? 24 : 30,
+    isWide ? 24 : 32,
     18,
     900,
     'Inter, system-ui, "Noto Sans Devanagari", sans-serif'
   );
-  ctx.fillText(ctaHead.text, pad + 28, ctaY + (isWide ? 36 : 52));
+  ctx.fillText(ctaHead.text, pad + 28, ctaY + (isWide ? 38 : 56));
   const ctaSub = fitSingleLineText(
     ctx,
     isNe ? 'यो पोस्ट सेभ र शेयर गर्नुहोस् — जटिल समाचार सजिलो भाषामा।' : 'Save & share this post — complex news explained simply every day.',
     contentW - 56,
-    isWide ? 16 : 21,
+    isWide ? 16 : 22,
     13,
     600,
     'Inter, system-ui, "Noto Sans Devanagari", sans-serif'
   );
-  ctx.fillStyle = 'rgba(255,255,255,0.9)';
-  ctx.fillText(ctaSub.text, pad + 28, ctaY + (isWide ? 64 : 92));
+  ctx.fillStyle = 'rgba(255,255,255,0.92)';
+  ctx.fillText(ctaSub.text, pad + 28, ctaY + (isWide ? 66 : 96));
 
   drawFooter(isNe ? 'पूरा लेख पढ्नुहोस्' : 'Read full brief online');
 }

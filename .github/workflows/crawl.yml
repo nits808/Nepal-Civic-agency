@@ -2,8 +2,10 @@ name: 24/7 Autonomous News Crawler
 
 on:
   schedule:
-    # Runs twice per hour at :17 and :47 (avoids GitHub top-of-hour queue congestion)
-    - cron: '17,47 * * * *'
+    # Runs strictly every 30 minutes at :00 and :30.
+    # Note: GitHub Actions free cron can occasionally lag; for exact-to-the-minute
+    # scheduling, you can also ping GET /api/cron from free cron-job.org every 30 min.
+    - cron: '*/30 * * * *'
   workflow_dispatch: # Allows manual trigger from GitHub Actions tab
   push:
     branches:
