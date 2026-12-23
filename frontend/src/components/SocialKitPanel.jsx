@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   SOCIAL_FORMATS,
   buildSocialCaptions,
+  buildSharePreviewUrl,
   loadSocialCardImage,
   renderSocialCardPng,
   renderCarouselSlidePng,
@@ -208,8 +209,9 @@ export default function SocialKitPanel({
 
   const handleCopyLink = async () => {
     try {
-      await navigator.clipboard.writeText(generated.link);
-      flashCopied('link', 'Article link copied!');
+      const shareUrl = buildSharePreviewUrl(effectivePayload || payload);
+      await navigator.clipboard.writeText(shareUrl);
+      flashCopied('link', 'OG preview link copied — shows photo & headline in FB/WhatsApp/X!');
     } catch {
       setStatusMsg('Copy blocked by browser — copy the link below manually.');
     }
@@ -284,7 +286,7 @@ export default function SocialKitPanel({
           <p className="sk-sub">{subtitle}</p>
         </div>
         <button type="button" className="btn" onClick={handleCopyLink}>
-          {copiedKey === 'link' ? '✓ Link Copied' : '🔗 Copy Reader Link'}
+          {copiedKey === 'link' ? '✓ Preview Link Copied' : '🔗 Copy Share Preview Link'}
         </button>
       </div>
 

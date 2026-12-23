@@ -1,5 +1,15 @@
 import { safeFetch } from './_lib/safeFetch.js';
 import { resolveOgImage } from './_lib/ogImage.js';
+import { getTursoClient } from './_lib/turso.js';
+
+function escapeHtmlAttr(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 const ALLOWED_RSS_CT = /(xml|rss|atom|json|text\/plain)/i;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
@@ -13,6 +23,76 @@ export default async function handler(req, res) {
   }
 
   try {
+    // Dynamic Open Graph share preview card for Facebook / WhatsApp / Telegram / X
+    // Crawlers get real og:title + og:description + og:image; browsers redirect to #/story?id=...
+    if (req.query?.mode === 'share') {
+      const id = String(req.query?.id || '').trim().slice(0, 200);
+      const lang = req.query?.lang === 'ne' ? 'ne' : 'en';
+      const siteOrigin = 'https://nepal-civic-agency.vercel.app';
+      const readerUrl = id
+        ? `${siteOrigin}/#/story?id=${encodeURIComponent(id)}&lang=${encodeURIComponent(lang)}`
+        : `${siteOrigin}/#/`;
+
+      let title = 'Nepal Civic Intelligence — Daily Civic Briefing';
+      let description = 'Clear, verified Nepal and international news briefs — without noise.';
+      let image = `${siteOrigin}/nepal-flag.svg`;
+
+      if (id && process.env.TURSO_DATABASE_URL?.trim()) {
+        try {
+          const db = getTursoClient();
+          const result = await db.execute({
+            sql: 'SELECT title, description, image_url FROM articles WHERE id = ? LIMIT 1',
+            args: [id],
+          });
+          const row = result?.rows?.[0];
+          if (row) {
+            if (row.title) title = String(row.title).trim().slice(0, 200);
+            if (row.description) {
+              description = String(row.description).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 260);
+            }
+            if (row.image_url && /^https?:\/\//i.test(String(row.image_url))) {
+              image = String(row.image_url).trim();
+            }
+          }
+        } catch {
+          // graceful fallback to brand defaults
+        }
+      }
+
+      const safeTitle = escapeHtmlAttr(title);
+      const safeDesc = escapeHtmlAttr(description);
+      const safeImg = escapeHtmlAttr(image);
+      const safeReader = escapeHtmlAttr(readerUrl);
+      const html = `<!doctype html>
+<html lang="${lang}">
+<head>
+  <meta charset="utf-8" />
+  <title>${safeTitle}</title>
+  <meta name="description" content="${safeDesc}" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="Nepal Civic Intelligence" />
+  <meta property="og:title" content="${safeTitle}" />
+  <meta property="og:description" content="${safeDesc}" />
+  <meta property="og:image" content="${safeImg}" />
+  <meta property="og:url" content="${safeReader}" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="${safeTitle}" />
+  <meta name="twitter:description" content="${safeDesc}" />
+  <meta name="twitter:image" content="${safeImg}" />
+  <meta http-equiv="refresh" content="0;url=${safeReader}" />
+</head>
+<body style="font-family:system-ui,sans-serif;background:#0b1220;color:#e6edf3;padding:40px;text-align:center;">
+  <p>Opening <strong>${safeTitle}</strong>…</p>
+  <p><a href="${safeReader}" style="color:#60a5fa;">Continue to Nepal Civic Intelligence →</a></p>
+  <script>location.replace(${JSON.stringify(readerUrl)});</script>
+</body>
+</html>`;
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400');
+      return res.status(200).send(html);
+    }
+
     const target = req.query?.url;
     if (!target) {
       return res.status(400).send('Missing url parameter');

@@ -11,7 +11,7 @@ import {
   newsroomToPlainText,
 } from './utils/newsroomEngine.js';
 import { buildOriginalStoryArticle } from './utils/storySynthesisEngine.js';
-import { buildDeepLink } from './utils/socialPostEngine.js';
+import { buildDeepLink, buildChannelDigestText } from './utils/socialPostEngine.js';
 
 const CUSTOM_CASES_KEY = 'ncig_custom_cases_v1';
 const VALID_TABS = ['studio', 'sources', 'cases', 'briefing'];
@@ -99,6 +99,19 @@ export function EditorWorkstationPage({ articles = [], feedStatus = {}, refetch,
     return () => { active = false; };
   }, [isEditor]);
 
+  const handleCopyDigest = async () => {
+    const nepalList = articles.filter((a) => !isInternationalArticle(a));
+    const intlList = articles.filter((a) => isInternationalArticle(a));
+    const text = buildChannelDigestText(nepalList, intlList, { maxNepal: 4, maxIntl: 3 });
+    try {
+      await navigator.clipboard.writeText(text);
+      setExportStatus('Daily Digest copied — ready for Telegram / WhatsApp Channel!');
+      setTimeout(() => setExportStatus(''), 2600);
+    } catch {
+      setExportStatus('Clipboard blocked — please copy manually.');
+    }
+  };
+
   const handleRefreshNews = async () => {
     if (!refetch || refreshingNews) return;
     setRefreshingNews(true);
@@ -159,20 +172,44 @@ export function EditorWorkstationPage({ articles = [], feedStatus = {}, refetch,
     [isEditor, articles]
   );
 
+  const dedupedStories = useMemo(() => {
+    if (!isEditor) return [];
+    const seenCluster = new Set();
+    const clusterByArtId = new Map();
+    for (const c of clusters) {
+      const list = c?.articles || [];
+      for (const a of list) {
+        if (a?.id) clusterByArtId.set(String(a.id), { id: c.id, count: list.length });
+      }
+    }
+    const out = [];
+    for (const a of articles) {
+      const meta = clusterByArtId.get(String(a.id));
+      if (meta && meta.count > 1) {
+        if (seenCluster.has(meta.id)) continue;
+        seenCluster.add(meta.id);
+        out.push({ ...a, _mergedCount: meta.count });
+      } else {
+        out.push({ ...a, _mergedCount: 1 });
+      }
+    }
+    return out;
+  }, [isEditor, articles, clusters]);
+
   const storyRegionCounts = useMemo(() => {
     if (!isEditor) return { all: 0, nepal: 0, international: 0 };
     let nepal = 0;
     let intl = 0;
-    for (const a of articles) {
+    for (const a of dedupedStories) {
       if (isInternationalArticle(a)) intl += 1;
       else nepal += 1;
     }
-    return { all: articles.length, nepal, international: intl };
-  }, [isEditor, articles]);
+    return { all: dedupedStories.length, nepal, international: intl };
+  }, [isEditor, dedupedStories]);
 
   const filteredStories = useMemo(() => {
     if (!isEditor) return [];
-    let list = articles;
+    let list = dedupedStories;
     if (storyRegion === 'nepal') {
       list = list.filter((a) => !isInternationalArticle(a));
     } else if (storyRegion === 'international') {
@@ -183,7 +220,7 @@ export function EditorWorkstationPage({ articles = [], feedStatus = {}, refetch,
       list = list.filter((a) => `${a.title || ''} ${a.source || ''} ${a.category || ''}`.toLowerCase().includes(q));
     }
     return list.slice(0, 40);
-  }, [isEditor, articles, storyRegion, storyQuery]);
+  }, [isEditor, dedupedStories, storyRegion, storyQuery]);
 
   const activeStoryPayload = useMemo(() => {
     if (!isEditor) return null;
@@ -361,6 +398,9 @@ export function EditorWorkstationPage({ articles = [], feedStatus = {}, refetch,
           </div>
         </div>
         <div className="ed-header-actions">
+          <button type="button" className="btn btn-primary" onClick={handleCopyDigest}>
+            📨 Copy Digest
+          </button>
           <button type="button" className="btn" onClick={handleRefreshNews} disabled={refreshingNews}>
             {refreshingNews ? '↻ Refreshing…' : '↻ Refresh News'}
           </button>
@@ -460,7 +500,10 @@ export function EditorWorkstationPage({ articles = [], feedStatus = {}, refetch,
                         onClick={() => setSelectedStoryId(a.id)}
                       >
                         <span className="ed-picker-title">{a.title}</span>
-                        <span className="ed-picker-meta">{a.source} · {a.category}</span>
+                        <span className="ed-picker-meta">
+                          {a.category}
+                          {a._mergedCount > 1 ? ` · ×${a._mergedCount} merged` : ''}
+                        </span>
                       </button>
                     );
                   })}
