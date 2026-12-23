@@ -82,6 +82,32 @@ export function EditorWorkstationPage({ articles = [], feedStatus = {}, refetch,
   const [storyRegion, setStoryRegion] = useState('all'); // 'all' | 'nepal' | 'international'
   const [storyQuery, setStoryQuery] = useState('');
   const [exportStatus, setExportStatus] = useState('');
+  const [aiHealth, setAiHealth] = useState(null);
+  const [refreshingNews, setRefreshingNews] = useState(false);
+
+  useEffect(() => {
+    if (!isEditor) return;
+    let active = true;
+    fetch('/api/ai', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (active && data) setAiHealth(data);
+      })
+      .catch(() => {
+        if (active) setAiHealth({ ok: false, aiConfigured: false });
+      });
+    return () => { active = false; };
+  }, [isEditor]);
+
+  const handleRefreshNews = async () => {
+    if (!refetch || refreshingNews) return;
+    setRefreshingNews(true);
+    try {
+      await refetch(true, { manual: true });
+    } finally {
+      setTimeout(() => setRefreshingNews(false), 600);
+    }
+  };
 
   // Case Curator state
   const [customCases, setCustomCases] = useState(readCustomCases);
@@ -300,8 +326,44 @@ export function EditorWorkstationPage({ articles = [], feedStatus = {}, refetch,
         <div>
           <div className="ed-badge">● EDITOR WORKSTATION · AUTHENTICATED</div>
           <h1 className="page-title" style={{ margin: '6px 0 0' }}>Nepal Civic Intelligence — Owner Desk</h1>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8, alignItems: 'center' }}>
+            <span
+              style={{
+                fontSize: '0.74rem',
+                fontWeight: 700,
+                padding: '3px 10px',
+                borderRadius: 999,
+                background: aiHealth?.aiConfigured ? 'rgba(16,185,129,0.14)' : 'rgba(245,158,11,0.15)',
+                color: aiHealth?.aiConfigured ? '#10b981' : '#f59e0b',
+                border: `1px solid ${aiHealth?.aiConfigured ? 'rgba(16,185,129,0.35)' : 'rgba(245,158,11,0.35)'}`,
+              }}
+            >
+              {aiHealth === null
+                ? '● Checking AI…'
+                : aiHealth?.aiConfigured
+                  ? `● AI Ready (${aiHealth.model || aiHealth.provider})`
+                  : '● AI Fallback Mode'}
+            </span>
+            <span
+              style={{
+                fontSize: '0.74rem',
+                fontWeight: 700,
+                padding: '3px 10px',
+                borderRadius: 999,
+                background: 'rgba(26,106,255,0.1)',
+                color: '#3b82f6',
+                border: '1px solid rgba(26,106,255,0.28)',
+              }}
+            >
+              ● {articles.length} live stories loaded
+              {articles[0]?.timeAgo ? ` · Latest: ${articles[0].timeAgo}` : ''}
+            </span>
+          </div>
         </div>
         <div className="ed-header-actions">
+          <button type="button" className="btn" onClick={handleRefreshNews} disabled={refreshingNews}>
+            {refreshingNews ? '↻ Refreshing…' : '↻ Refresh News'}
+          </button>
           <button type="button" className="btn" onClick={() => setPage('front')}>
             View Public Site ↗
           </button>

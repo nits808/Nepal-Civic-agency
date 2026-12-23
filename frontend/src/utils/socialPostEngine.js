@@ -474,3 +474,297 @@ export function renderSocialCardPng(canvas, payload = {}, formatKey = 'square', 
   const hostW = ctx.measureText(linkLabel).width;
   ctx.fillText(linkLabel, width - pad - hostW, height - footerH / 2 + 7);
 }
+
+/**
+ * Renders a 3-slide swipeable social media carousel pack:
+ *   Slide 1: Big photo hero + bold headline + key stat + "Swipe →"
+ *   Slide 2: Full clear narrative summary (easy mobile reading)
+ *   Slide 3: Why It Matters + What's Next + Follow CTA
+ */
+export function renderCarouselSlidePng(canvas, payload = {}, slideIndex = 1, formatKey = 'square', theme = 'dark', loadedImage = null) {
+  if (!canvas) return;
+  const fmt = SOCIAL_FORMATS[formatKey] || SOCIAL_FORMATS.square;
+  const { width, height } = fmt;
+  canvas.width = width;
+  canvas.height = height;
+
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const isDark = theme === 'dark';
+  const isStory = formatKey === 'story';
+  const isWide = formatKey === 'landscape';
+  const isNe = payload.lang === 'ne';
+  const accent = payload.accentColor || CAT_COLORS[payload.category] || '#DC143C';
+  const hasPhoto = Boolean(loadedImage && (loadedImage.naturalWidth || loadedImage.width) > 0);
+  const pad = isWide ? 56 : 68;
+  const footerH = isStory ? 116 : isWide ? 76 : 86;
+  const contentW = width - pad * 2;
+
+  // Base background + subtle grid texture
+  const bgGrad = ctx.createLinearGradient(0, 0, width, height);
+  if (isDark) {
+    bgGrad.addColorStop(0, '#0b1220');
+    bgGrad.addColorStop(0.55, '#111b2e');
+    bgGrad.addColorStop(1, '#1a1025');
+  } else {
+    bgGrad.addColorStop(0, '#f8fafc');
+    bgGrad.addColorStop(1, '#e8eef7');
+  }
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, width, height);
+
+  ctx.save();
+  ctx.strokeStyle = isDark ? 'rgba(255,255,255,0.025)' : 'rgba(15,23,42,0.03)';
+  ctx.lineWidth = 1;
+  for (let gx = 0; gx < width; gx += 48) {
+    ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, height); ctx.stroke();
+  }
+  for (let gy = 0; gy < height; gy += 48) {
+    ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(width, gy); ctx.stroke();
+  }
+  ctx.restore();
+
+  // Top Nepal accent bar
+  const stripeGrad = ctx.createLinearGradient(0, 0, width, 0);
+  stripeGrad.addColorStop(0, '#DC143C');
+  stripeGrad.addColorStop(0.55, accent);
+  stripeGrad.addColorStop(1, '#003893');
+  ctx.fillStyle = stripeGrad;
+  ctx.fillRect(0, 0, width, 10);
+
+  const drawHeader = (overPhoto = false) => {
+    const headerY = isWide ? 54 : isStory ? 96 : 66;
+    ctx.font = `800 ${isWide ? 24 : 28}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
+    if (overPhoto) {
+      const bw = ctx.measureText(BRAND_NAME).width + 32;
+      ctx.fillStyle = 'rgba(10,16,28,0.68)';
+      ctx.beginPath();
+      ctx.roundRect(pad - 10, headerY - 30, bw, 42, 999);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(BRAND_NAME, pad + 6, headerY - 1);
+    } else {
+      ctx.fillStyle = isDark ? '#e6edf3' : '#0f172a';
+      ctx.fillText(BRAND_NAME, pad, headerY);
+    }
+
+    // Slide counter badge (1/3, 2/3, 3/3)
+    const badge = `${slideIndex} / 3`;
+    ctx.font = `800 ${isWide ? 16 : 20}px "JetBrains Mono", Inter, monospace`;
+    const pw = ctx.measureText(badge).width + 28;
+    const ph = isWide ? 32 : 38;
+    const px = width - pad - pw;
+    const py = headerY - 28;
+    ctx.fillStyle = accent;
+    ctx.beginPath();
+    ctx.roundRect(px, py, pw, ph, 999);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(badge, px + 14, py + ph * 0.69);
+    return headerY;
+  };
+
+  const drawFooter = (leftText) => {
+    ctx.fillStyle = isDark ? 'rgba(255,255,255,0.07)' : 'rgba(15,23,42,0.06)';
+    ctx.fillRect(0, height - footerH, width, footerH);
+    ctx.fillStyle = isDark ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.12)';
+    ctx.fillRect(0, height - footerH, width, 2);
+
+    ctx.font = `700 ${isWide ? 17 : 20}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
+    ctx.fillStyle = isDark ? '#e2e8f0' : '#1e293b';
+    ctx.fillText(leftText, pad, height - footerH / 2 + 7);
+
+    const linkLabel = getSiteHost();
+    ctx.font = `700 ${isWide ? 17 : 20}px "JetBrains Mono", Inter, monospace`;
+    ctx.fillStyle = isDark ? '#60a5fa' : '#003893';
+    const hostW = ctx.measureText(linkLabel).width;
+    ctx.fillText(linkLabel, width - pad - hostW, height - footerH / 2 + 7);
+  };
+
+  // ── SLIDE 1: HOOK COVER ──────────────────────────────────────────
+  if (slideIndex === 1) {
+    const heroH = hasPhoto ? Math.round(height * (isWide ? 0.52 : 0.56)) : 0;
+    if (hasPhoto) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, width, heroH);
+      ctx.clip();
+      drawImageCover(ctx, loadedImage, 0, 0, width, heroH);
+      const topScrim = ctx.createLinearGradient(0, 0, 0, 150);
+      topScrim.addColorStop(0, 'rgba(5,10,20,0.72)');
+      topScrim.addColorStop(1, 'rgba(5,10,20,0)');
+      ctx.fillStyle = topScrim;
+      ctx.fillRect(0, 0, width, 150);
+      const botScrim = ctx.createLinearGradient(0, heroH - 220, 0, heroH);
+      botScrim.addColorStop(0, 'rgba(0,0,0,0)');
+      botScrim.addColorStop(1, isDark ? '#0f1829' : '#f1f5f9');
+      ctx.fillStyle = botScrim;
+      ctx.fillRect(0, heroH - 220, width, 220);
+      ctx.restore();
+    }
+
+    drawHeader(hasPhoto);
+
+    const titleSize = isWide ? 42 : isStory ? 62 : 54;
+    ctx.font = `900 ${titleSize}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
+    ctx.fillStyle = isDark ? '#ffffff' : '#0f172a';
+    const tLines = wrapCanvasText(ctx, payload.title || '', contentW, isWide ? 2 : 4);
+    let y = hasPhoto ? heroH + (isWide ? 34 : 52) : (isWide ? 160 : 320);
+    for (const line of tLines) {
+      ctx.fillText(line, pad, y);
+      y += titleSize * 1.18;
+    }
+
+    // Highlight stat badge if present
+    const firstStat = Array.isArray(payload.stats) ? payload.stats.find((s) => s && s.value) : null;
+    if (firstStat && y < height - footerH - 80) {
+      y += 18;
+      const statStr = `${firstStat.value}${firstStat.label ? `  ·  ${firstStat.label}` : ''}`;
+      ctx.font = `800 ${isWide ? 20 : 24}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
+      const sw = Math.min(contentW, ctx.measureText(statStr).width + 36);
+      ctx.fillStyle = `${accent}26`;
+      ctx.beginPath();
+      ctx.roundRect(pad, y, sw, isWide ? 42 : 50, 12);
+      ctx.fill();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = isDark ? '#f8fafc' : '#0f172a';
+      ctx.fillText(statStr, pad + 18, y + (isWide ? 28 : 34));
+    }
+
+    drawFooter(isNe ? 'विवरणका लागि स्वाइप गर्नुहोस् →' : 'Swipe for full story →');
+    return;
+  }
+
+  // ── SLIDE 2: FULL CLEAR SUMMARY ──────────────────────────────────
+  if (slideIndex === 2) {
+    const headerY = drawHeader(false);
+    let y = headerY + (isWide ? 56 : 78);
+
+    ctx.font = `800 ${isWide ? 20 : 24}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
+    ctx.fillStyle = accent;
+    ctx.fillText(isNe ? 'पूरा सारांश' : 'THE FULL STORY', pad, y);
+    y += 18;
+    ctx.fillStyle = accent;
+    ctx.fillRect(pad, y, 96, 5);
+    y += isWide ? 42 : 58;
+
+    const fullText = String(payload.detailedSummary || payload.summary || '').replace(/\s+/g, ' ').trim();
+    const isDense = fullText.length > 500;
+    const bodySize = isWide
+      ? (isDense ? 22 : 26)
+      : isStory
+        ? (isDense ? 34 : 40)
+        : (isDense ? 28 : 33);
+    const lineH = bodySize * 1.48;
+    const availH = height - footerH - y - 40;
+    const maxLines = Math.max(3, Math.floor(availH / lineH));
+
+    ctx.font = `500 ${bodySize}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
+    ctx.fillStyle = isDark ? '#e2e8f0' : '#1e293b';
+    const lines = wrapCanvasText(ctx, fullText, contentW, maxLines);
+    for (const ln of lines) {
+      ctx.fillText(ln, pad, y);
+      y += lineH;
+    }
+
+    drawFooter(isNe ? 'यो किन महत्त्वपूर्ण छ? स्वाइप →' : 'Why it matters — swipe →');
+    return;
+  }
+
+  // ── SLIDE 3: IMPACT, WHAT'S NEXT & FOLLOW CTA ────────────────────
+  const headerY = drawHeader(false);
+  let y = headerY + (isWide ? 56 : 86);
+
+  const whyText = String(payload.whyItMatters || payload.summary || '').trim();
+  const nextText = String(payload.whatsNext || '').trim();
+  const statTiles = Array.isArray(payload.stats)
+    ? payload.stats.filter((s) => s && String(s.value || '').trim()).slice(0, 3)
+    : [];
+
+  if (whyText) {
+    ctx.font = `800 ${isWide ? 18 : 22}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
+    ctx.fillStyle = accent;
+    ctx.fillText(isNe ? 'किन महत्त्वपूर्ण छ' : 'WHY IT MATTERS', pad, y);
+    y += isWide ? 36 : 46;
+
+    const wSize = isWide ? 26 : isStory ? 38 : 32;
+    ctx.font = `700 ${wSize}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
+    ctx.fillStyle = isDark ? '#ffffff' : '#0f172a';
+    for (const ln of wrapCanvasText(ctx, whyText, contentW, 4)) {
+      ctx.fillText(ln, pad, y);
+      y += wSize * 1.38;
+    }
+    y += isWide ? 24 : 38;
+  }
+
+  if (nextText) {
+    const nSize = isWide ? 20 : isStory ? 29 : 25;
+    ctx.font = `600 ${nSize}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
+    const nLines = wrapCanvasText(ctx, nextText, contentW - 44, 3);
+    const boxH = nLines.length * (nSize * 1.38) + 64;
+    ctx.fillStyle = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.05)';
+    ctx.beginPath();
+    ctx.roundRect(pad, y, contentW, boxH, 14);
+    ctx.fill();
+    ctx.fillStyle = accent;
+    ctx.fillRect(pad, y, 7, boxH);
+
+    ctx.font = `800 ${isWide ? 15 : 17}px Inter, system-ui, sans-serif`;
+    ctx.fillText(isNe ? 'अब के हुन्छ' : "WHAT'S NEXT", pad + 24, y + 32);
+
+    ctx.font = `500 ${nSize}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
+    ctx.fillStyle = isDark ? '#e2e8f0' : '#1e293b';
+    let ny = y + 32 + nSize * 1.25;
+    for (const ln of nLines) {
+      ctx.fillText(ln, pad + 24, ny);
+      ny += nSize * 1.38;
+    }
+    y += boxH + (isWide ? 22 : 34);
+  }
+
+  if (statTiles.length > 0 && y < height - footerH - 180) {
+    const gap = 14;
+    const tileW = (contentW - gap * (statTiles.length - 1)) / statTiles.length;
+    const tileH = isWide ? 70 : 88;
+    statTiles.forEach((st, idx) => {
+      const tx = pad + idx * (tileW + gap);
+      ctx.fillStyle = isDark ? `${accent}20` : `${accent}14`;
+      ctx.beginPath();
+      ctx.roundRect(tx, y, tileW, tileH, 12);
+      ctx.fill();
+      ctx.font = `900 ${isWide ? 22 : 26}px Inter, system-ui, sans-serif`;
+      ctx.fillStyle = isDark ? '#ffffff' : '#0f172a';
+      ctx.fillText(String(st.value).slice(0, 18), tx + 16, y + 38);
+      ctx.font = `600 ${isWide ? 13 : 15}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
+      ctx.fillStyle = isDark ? '#94a3b8' : '#475569';
+      ctx.fillText(String(st.label || '').slice(0, 24), tx + 16, y + 66);
+    });
+  }
+
+  // Follow CTA card anchored above footer
+  const ctaH = isWide ? 82 : 124;
+  const ctaY = height - footerH - ctaH - (isWide ? 20 : 34);
+  ctx.fillStyle = accent;
+  ctx.beginPath();
+  ctx.roundRect(pad, ctaY, contentW, ctaH, 16);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `900 ${isWide ? 24 : 30}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
+  ctx.fillText(
+    isNe ? 'स्पष्ट दैनिक समाचारका लागि फलो गर्नुहोस्' : 'Follow Nepal Civic Intelligence',
+    pad + 28,
+    ctaY + (isWide ? 36 : 52)
+  );
+  ctx.font = `600 ${isWide ? 16 : 21}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  ctx.fillText(
+    isNe ? 'यो पोस्ट सेभ र शेयर गर्नुहोस् — जटिल समाचार सजिलो भाषामा।' : 'Save & share this post — complex news explained simply every day.',
+    pad + 28,
+    ctaY + (isWide ? 64 : 92)
+  );
+
+  drawFooter(isNe ? 'पूरा लेख पढ्नुहोस्' : 'Read full brief online');
+}

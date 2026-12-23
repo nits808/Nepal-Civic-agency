@@ -4,6 +4,7 @@ import {
   buildSocialCaptions,
   loadSocialCardImage,
   renderSocialCardPng,
+  renderCarouselSlidePng,
 } from '../utils/socialPostEngine.js';
 import { fetchOriginalArticleImage, canLookupOgImage } from '../utils/ogImageClient.js';
 import { fetchAiStorySummary } from '../utils/aiSummaryClient.js';
@@ -26,6 +27,8 @@ export default function SocialKitPanel({
   const [platform, setPlatform] = useState('facebook');
   const [format, setFormat] = useState('square');
   const [theme, setTheme] = useState('dark');
+  const [cardMode, setCardMode] = useState('single'); // 'single' | 'carousel'
+  const [activeSlide, setActiveSlide] = useState(1);  // 1 | 2 | 3
   const [showPhoto, setShowPhoto] = useState(true);
   const [customPhotoUrl, setCustomPhotoUrl] = useState('');
   const [loadedImg, setLoadedImg] = useState(null);
@@ -157,8 +160,12 @@ export default function SocialKitPanel({
 
   useEffect(() => {
     if (!effectivePayload || !canvasRef.current) return;
-    renderSocialCardPng(canvasRef.current, effectivePayload, format, theme, showPhoto ? loadedImg : null);
-  }, [effectivePayload, format, theme, showPhoto, loadedImg]);
+    if (cardMode === 'carousel') {
+      renderCarouselSlidePng(canvasRef.current, effectivePayload, activeSlide, format, theme, showPhoto ? loadedImg : null);
+    } else {
+      renderSocialCardPng(canvasRef.current, effectivePayload, format, theme, showPhoto ? loadedImg : null);
+    }
+  }, [effectivePayload, cardMode, activeSlide, format, theme, showPhoto, loadedImg]);
 
   const handleUploadPhoto = (e) => {
     const file = e.target.files?.[0];
@@ -217,13 +224,39 @@ export default function SocialKitPanel({
       const a = document.createElement('a');
       a.href = url;
       const safeName = String(payload.category || 'nepal-story').replace(/[^a-z0-9-]/gi, '-').toLowerCase();
-      a.download = `nepal-civic-intelligence-${safeName}-${format}.png`;
+      const suffix = cardMode === 'carousel' ? `-slide-${activeSlide}` : '';
+      a.download = `nepal-civic-intelligence-${safeName}-${format}${suffix}.png`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      flashCopied('dl', 'PNG graphic downloaded — ready to upload!');
+      flashCopied('dl', cardMode === 'carousel' ? `Slide ${activeSlide} downloaded!` : 'PNG graphic downloaded — ready to upload!');
     }, 'image/png');
+  };
+
+  const handleDownloadCarousel = async () => {
+    if (!effectivePayload) return;
+    const safeName = String(payload.category || 'nepal-story').replace(/[^a-z0-9-]/gi, '-').toLowerCase();
+    const offscreen = document.createElement('canvas');
+    for (const s of [1, 2, 3]) {
+      renderCarouselSlidePng(offscreen, effectivePayload, s, format, theme, showPhoto ? loadedImg : null);
+      await new Promise((resolve) => {
+        offscreen.toBlob((blob) => {
+          if (blob) {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `nepal-civic-intelligence-${safeName}-${format}-slide-${s}.png`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+          }
+          setTimeout(resolve, 180);
+        }, 'image/png');
+      });
+    }
+    flashCopied('dlAll', 'All 3 carousel slides downloaded!');
   };
 
   const handleCopyImage = async () => {
@@ -260,6 +293,39 @@ export default function SocialKitPanel({
         <div className="social-preview-col">
           <div className={`social-canvas-wrap fmt-${format}`}>
             <canvas ref={canvasRef} className="social-canvas" />
+          </div>
+
+          <div className="social-controls-row" style={{ marginBottom: 6 }}>
+            <div className="social-chip-group">
+              <button
+                type="button"
+                className={`chip ${cardMode === 'single' ? 'on' : ''}`}
+                onClick={() => setCardMode('single')}
+              >
+                Single Card
+              </button>
+              <button
+                type="button"
+                className={`chip ${cardMode === 'carousel' ? 'on' : ''}`}
+                onClick={() => setCardMode('carousel')}
+              >
+                3-Slide Carousel
+              </button>
+            </div>
+            {cardMode === 'carousel' && (
+              <div className="social-chip-group">
+                {[1, 2, 3].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    className={`chip ${activeSlide === n ? 'on' : ''}`}
+                    onClick={() => setActiveSlide(n)}
+                  >
+                    Slide {n}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="social-controls-row">
@@ -326,9 +392,15 @@ export default function SocialKitPanel({
           </div>
 
           <div className="social-btn-row">
-            <button type="button" className="btn btn-primary" onClick={handleDownloadPng}>
-              {copiedKey === 'dl' ? '✓ Downloaded' : '⬇ Download PNG'}
-            </button>
+            {cardMode === 'carousel' ? (
+              <button type="button" className="btn btn-primary" onClick={handleDownloadCarousel}>
+                {copiedKey === 'dlAll' ? '✓ All 3 Downloaded' : '⬇ Download All 3 Slides'}
+              </button>
+            ) : (
+              <button type="button" className="btn btn-primary" onClick={handleDownloadPng}>
+                {copiedKey === 'dl' ? '✓ Downloaded' : '⬇ Download PNG'}
+              </button>
+            )}
             <button type="button" className="btn" onClick={handleCopyImage}>
               {copiedKey === 'img' ? '✓ Image Copied' : '📋 Copy Image'}
             </button>
