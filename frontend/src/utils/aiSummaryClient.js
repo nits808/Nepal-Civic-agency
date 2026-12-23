@@ -58,7 +58,7 @@ function setCached(key, data) {
  * Returns null if AI is unavailable or fails, allowing callers to keep
  * their deterministic summary seamlessly.
  */
-export async function fetchAiStorySummary({ cacheId, title, articles, lang = 'en' }) {
+export async function fetchAiStorySummary({ cacheId, title, url, articles, lang = 'en' }) {
   if (!cacheId || !Array.isArray(articles) || articles.length === 0) return null;
 
   const resolvedLang = lang === 'ne' ? 'ne' : 'en';
@@ -72,11 +72,13 @@ export async function fetchAiStorySummary({ cacheId, title, articles, lang = 'en
     action: 'summarize',
     lang: resolvedLang,
     title: String(title || '').slice(0, 320),
+    url: typeof url === 'string' && /^https?:\/\//i.test(url.trim()) ? url.trim().slice(0, 600) : '',
     articles: articles.slice(0, 8).map(a => ({
       title: String(a.title || a.headline || '').slice(0, 300),
-      description: String(a.description || a.excerpt || '').slice(0, 900),
+      description: String(a.description || a.excerpt || '').slice(0, 1500),
       source: String(a.source || 'News Outlet').slice(0, 100),
       date: String(a.date || '').slice(0, 40),
+      url: typeof a.url === 'string' && /^https?:\/\//i.test(a.url.trim()) ? a.url.trim().slice(0, 600) : '',
     })),
   };
 

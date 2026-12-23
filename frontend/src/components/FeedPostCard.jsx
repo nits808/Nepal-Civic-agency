@@ -5,6 +5,7 @@ import { buildDeepLink } from '../utils/socialPostEngine.js';
 import { useLanguage } from '../context/LanguageContext.jsx';
 import { localizeCategory, localizeSourceInitials } from '../i18n/translator.js';
 import { canLookupOgImage, getCachedOgImage, fetchOriginalArticleImage } from '../utils/ogImageClient.js';
+import { fetchAiStorySummary } from '../utils/aiSummaryClient.js';
 
 const NAMED_ENTITIES = {
   amp: '&', lt: '<', gt: '>', quot: '"', apos: "'",
@@ -13,7 +14,7 @@ const NAMED_ENTITIES = {
 };
 
 function decodeEntities(str) {
-  return String(str || '').replace(/&(#x?[0-9a-fA-F]+|[a-zA-Z]+);/g, (m, code) => {
+  let out = String(str || '').replace(/&(#x?[0-9a-fA-F]+|[a-zA-Z]+);/g, (m, code) => {
     if (code.startsWith('#x') || code.startsWith('#X')) {
       const cp = parseInt(code.slice(2), 16);
       return Number.isFinite(cp) ? String.fromCodePoint(cp) : m;
@@ -24,6 +25,25 @@ function decodeEntities(str) {
     }
     return NAMED_ENTITIES[code.toLowerCase()] ?? m;
   });
+  // Repair orphaned numeric entities where '&' was stripped (e.g. "year #39;s")
+  out = out.replace(/(?<!&)#(39|34|38|60|62|160|8211|8212|8216|8217|8220|8221|8230);/g, (m, num) => {
+    const cp = parseInt(num, 10);
+    return Number.isFinite(cp) ? String.fromCodePoint(cp) : m;
+  });
+  return out;
+}
+
+function cleanPreviewText(raw) {
+  const clean = decodeEntities(raw).replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  // Remove a trailing 1-2 character broken RSS cut (e.g. "original series, r")
+  const stripped = clean.replace(/[,;:\s]+[a-zA-Z]{1,2}$/, '').trim();
+  return stripped || clean;
+}
+
+function looksTruncatedSnippet(text) {
+  if (!text) return false;
+  return text.length < 420 || !/[.!?।]["'”’)]*$/.test(text.trim());
 }
 
 export default function FeedPostCard({
@@ -38,6 +58,8 @@ export default function FeedPostCard({
   const { effectiveLang, isNe, localizeArticle, t } = useLanguage();
   const [expanded, setExpanded] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [fullSummary, setFullSummary] = useState(null);
+  const [loadingFull, setLoadingFull] = useState(false);
 
   const locArticle = localizeArticle(article);
   const cat = locArticle?._rawCategory || locArticle?.category || 'politics';
@@ -73,9 +95,49 @@ export default function FeedPostCard({
   }, [isFallback, locArticle?.link]);
 
   const titleText = decodeEntities(locArticle?.title || '');
-  const desc = decodeEntities(locArticle?.description || '').trim();
-  const needsExpand = desc.length > 180;
-  const shownDesc = expanded || !needsExpand ? desc : `${desc.slice(0, 180).trimEnd()}…`;
+  const rawDesc = decodeEntities(locArticle?.description || '').trim();
+  const desc = cleanPreviewText(rawDesc);
+  const canExpand = desc.length > 140 || looksTruncatedSnippet(rawDesc) || Boolean(locArticle?.link);
+  const shortPreview = desc.length > 190
+    ? `${desc.slice(0, 190).replace(/\s+\S*$/, '').trimEnd()}…`
+    : (looksTruncatedSnippet(rawDesc) && !/[.!?।]["'”’)]*$/.test(desc) ? `${desc}…` : desc);
+
+  useEffect(() => {
+    setFullSummary(null);
+    setExpanded(false);
+    setLoadingFull(false);
+  }, [locArticle?.id, effectiveLang]);
+
+  const handleToggleExpand = () => {
+    const next = !expanded;
+    setExpanded(next);
+    if (next && !fullSummary && !loadingFull) {
+      const cacheId = locArticle?.id || locArticle?.link || titleText.slice(0, 60);
+      setLoadingFull(true);
+      fetchAiStorySummary({
+        cacheId,
+        title: titleText,
+        url: locArticle?.link || '',
+        lang: effectiveLang,
+        articles: [{
+          title: titleText,
+          description: rawDesc,
+          source: locArticle?._rawSource || locArticle?.source || 'News Outlet',
+          date: locArticle?.date || '',
+          url: locArticle?.link || '',
+        }],
+      })
+        .then((res) => {
+          if (res) setFullSummary(res);
+        })
+        .finally(() => setLoadingFull(false));
+    }
+  };
+
+  const expandedParagraphs = (fullSummary?.detailedSummary || fullSummary?.summary || desc)
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
   const verified = isSourceVerified(locArticle?._rawSource || locArticle?.source);
   const loc = articleLocation(locArticle, effectiveLang);
   const initials = localizeSourceInitials(locArticle?._rawSource || locArticle?.source, effectiveLang);
@@ -146,14 +208,44 @@ export default function FeedPostCard({
           {titleText}
         </h3>
         {desc && (
-          <p className="fb-post-desc">
-            {shownDesc}{' '}
-            {needsExpand && (
-              <button type="button" className="fb-see-more" onClick={() => setExpanded((v) => !v)}>
-                {expanded ? t('showLess') : t('seeMore')}
-              </button>
+          <div className="fb-post-desc">
+            {!expanded ? (
+              <p style={{ margin: 0 }}>
+                {shortPreview}{' '}
+                {canExpand && (
+                  <button type="button" className="fb-see-more" onClick={handleToggleExpand}>
+                    {t('seeMore')}
+                  </button>
+                )}
+              </p>
+            ) : (
+              <div>
+                {expandedParagraphs.map((para, idx) => (
+                  <p key={idx} style={{ margin: idx === 0 ? 0 : '8px 0 0' }}>{para}</p>
+                ))}
+                {loadingFull && (
+                  <p style={{ margin: '6px 0 0', fontSize: '0.78rem', color: 'var(--text-3)' }}>
+                    {isNe ? 'पूर्ण समाचार सारांश लोड हुँदैछ…' : 'Loading full article summary…'}
+                  </p>
+                )}
+                {!loadingFull && fullSummary?.keyPoints?.length > 0 && (
+                  <ul style={{ margin: '8px 0 0', paddingLeft: 18, fontSize: '0.88rem', color: 'var(--text-2)' }}>
+                    {fullSummary.keyPoints.map((pt, i) => (
+                      <li key={i} style={{ marginTop: i === 0 ? 0 : 4 }}>{pt}</li>
+                    ))}
+                  </ul>
+                )}
+                <button
+                  type="button"
+                  className="fb-see-more"
+                  style={{ marginTop: 6, display: 'inline-block' }}
+                  onClick={handleToggleExpand}
+                >
+                  {t('showLess')}
+                </button>
+              </div>
             )}
-          </p>
+          </div>
         )}
       </div>
 

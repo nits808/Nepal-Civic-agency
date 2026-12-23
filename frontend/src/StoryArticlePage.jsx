@@ -134,6 +134,7 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
     fetchAiStorySummary({
       cacheId: story.id,
       title: story.headline,
+      url: rawAnchor?.link || story?.sourceReports?.[0]?.url || '',
       articles: sourceArticles,
       lang: effectiveLang,
     }).then((res) => {

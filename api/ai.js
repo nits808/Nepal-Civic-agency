@@ -11,6 +11,7 @@ import { getTursoClient } from './_lib/turso.js';
 import * as defaultAiClient from './_lib/aiClient.js';
 import { translateArticlesBatch } from './_lib/translator.js';
 import { answerArticleQuestion } from './_lib/articleRag.js';
+import { decodeHtmlEntities, fetchFullArticleText, buildCleanExtractiveSummary } from './_lib/articleText.js';
 
 const RATE_WINDOW_MS = 60_000;
 const RATE_MAX_REQUESTS = 30;
@@ -242,18 +243,23 @@ function validateSummarizePayload(body) {
     .slice(0, 10)
     .filter(a => a && typeof a === 'object')
     .map(a => ({
-      title: String(a.title || '').trim().slice(0, 300),
-      description: String(a.description || '').trim().slice(0, 900),
-      source: String(a.source || 'News Outlet').trim().slice(0, 100),
+      title: decodeHtmlEntities(String(a.title || '')).trim().slice(0, 300),
+      description: decodeHtmlEntities(String(a.description || '')).trim().slice(0, 1500),
+      source: decodeHtmlEntities(String(a.source || 'News Outlet')).trim().slice(0, 100),
       date: String(a.date || '').trim().slice(0, 40),
+      url: typeof a.url === 'string' && /^https?:\/\//i.test(a.url.trim()) ? a.url.trim().slice(0, 600) : '',
     }))
     .filter(a => a.title || a.description);
+
+  const primaryUrl = (typeof body.url === 'string' && /^https?:\/\//i.test(body.url.trim()))
+    ? body.url.trim().slice(0, 600)
+    : (articles[0]?.url || '');
 
   if (articles.length === 0) {
     return { ok: false, error: 'articles must include at least one title or description' };
   }
 
-  return { ok: true, lang, title, articles };
+  return { ok: true, lang, title: decodeHtmlEntities(title), articles, primaryUrl };
 }
 
 function buildSummarizePrompt({ lang, title, articles }) {
@@ -438,7 +444,47 @@ export function createAiHandler({
           return res.status(400).json({ ok: false, error: validation.error });
         }
 
+        // If the primary RSS snippet is short or cut off mid-sentence, fetch the real publisher article text
+        let enrichedArticles = validation.articles;
+        let extractedFullText = '';
+        const firstDesc = validation.articles[0]?.description || '';
+        const looksTruncated = firstDesc.length < 450 || !/[.!?।]["'”’)]*$/.test(firstDesc.trim());
+        if (validation.primaryUrl && looksTruncated) {
+          try {
+            extractedFullText = await fetchFullArticleText(validation.primaryUrl, { timeoutMs: 4000 });
+            if (extractedFullText && extractedFullText.length > firstDesc.length + 80) {
+              enrichedArticles = [
+                {
+                  ...validation.articles[0],
+                  description: extractedFullText.slice(0, 3200),
+                },
+                ...validation.articles.slice(1),
+              ];
+            }
+          } catch {
+            extractedFullText = '';
+          }
+        }
+
+        const extractiveFallback = extractedFullText
+          ? buildCleanExtractiveSummary(extractedFullText)
+          : { summary: null, detailedSummary: null };
+
         if (!aiClient.isAiConfigured?.()) {
+          if (extractiveFallback.detailedSummary) {
+            res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400');
+            return res.status(200).json({
+              ok: true,
+              lang: validation.lang,
+              provider: 'article-extract',
+              model: null,
+              fallbackUsed: false,
+              summary: extractiveFallback.summary,
+              detailedSummary: extractiveFallback.detailedSummary,
+              keyPoints: [],
+              whyItMatters: null,
+            });
+          }
           return res.status(200).json({
             ok: true,
             lang: validation.lang,
@@ -446,12 +492,16 @@ export function createAiHandler({
             model: null,
             fallbackUsed: true,
             summary: null,
+            detailedSummary: null,
             keyPoints: [],
             whyItMatters: null,
           });
         }
 
-        const { systemPrompt, userPrompt } = buildSummarizePrompt(validation);
+        const { systemPrompt, userPrompt } = buildSummarizePrompt({
+          ...validation,
+          articles: enrichedArticles,
+        });
         const aiRes = await aiClient.generateText({
           systemPrompt,
           messages: [{ role: 'user', text: userPrompt }],
@@ -471,6 +521,20 @@ export function createAiHandler({
         const whyItMatters = typeof parsedJson?.whyItMatters === 'string' ? parsedJson.whyItMatters.trim() : '';
 
         if (!aiRes.ok || (!summary && !detailedSummary && keyPoints.length === 0)) {
+          if (extractiveFallback.detailedSummary) {
+            res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400');
+            return res.status(200).json({
+              ok: true,
+              lang: validation.lang,
+              provider: 'article-extract',
+              model: null,
+              fallbackUsed: false,
+              summary: extractiveFallback.summary,
+              detailedSummary: extractiveFallback.detailedSummary,
+              keyPoints: [],
+              whyItMatters: null,
+            });
+          }
           return res.status(200).json({
             ok: true,
             lang: validation.lang,
@@ -491,8 +555,8 @@ export function createAiHandler({
           provider: aiRes.provider,
           model: aiRes.model,
           fallbackUsed: false,
-          summary: summary || null,
-          detailedSummary: detailedSummary || null,
+          summary: summary || extractiveFallback.summary || null,
+          detailedSummary: detailedSummary || extractiveFallback.detailedSummary || null,
           keyPoints,
           whyItMatters: whyItMatters || null,
         });
