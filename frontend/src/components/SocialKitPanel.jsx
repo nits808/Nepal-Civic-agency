@@ -9,8 +9,6 @@ import { fetchOriginalArticleImage, canLookupOgImage } from '../utils/ogImageCli
 import { fetchAiStorySummary } from '../utils/aiSummaryClient.js';
 import { FALLBACK_IMAGES } from '../data.js';
 
-const KICKER_OPTIONS = ['NEPAL BRIEF', 'MUST KNOW', 'DEEP DIVE', 'EXPLAINED', 'BREAKING'];
-
 const PLATFORMS = [
   { id: 'facebook', label: 'Facebook' },
   { id: 'x',        label: 'X / Twitter' },
@@ -32,7 +30,6 @@ export default function SocialKitPanel({
   const [customPhotoUrl, setCustomPhotoUrl] = useState('');
   const [loadedImg, setLoadedImg] = useState(null);
   const [cardLang, setCardLang] = useState('en');
-  const [kicker, setKicker] = useState('MUST KNOW');
   const [aiPolish, setAiPolish] = useState(null);
   const [polishing, setPolishing] = useState(false);
   const [captions, setCaptions] = useState({});
@@ -44,13 +41,12 @@ export default function SocialKitPanel({
     return {
       ...payload,
       lang: cardLang,
-      kicker,
       summary: aiPolish?.summary || payload.summary,
       detailedSummary: aiPolish?.detailedSummary || aiPolish?.summary || payload.detailedSummary || payload.summary,
       bullets: [],
       whyItMatters: aiPolish?.whyItMatters || payload.whyItMatters || '',
     };
-  }, [payload, cardLang, kicker, aiPolish]);
+  }, [payload, cardLang, aiPolish]);
 
   const generated = useMemo(
     () => (effectivePayload ? buildSocialCaptions(effectivePayload) : { facebook: '', x: '', linkedin: '', whatsapp: '', link: '' }),
@@ -299,22 +295,6 @@ export default function SocialKitPanel({
               style={{ display: 'none' }}
               onChange={handleUploadPhoto}
             />
-          </div>
-
-          <div className="social-controls-row" style={{ marginTop: 6 }}>
-            <div className="social-chip-group">
-              {KICKER_OPTIONS.map((k) => (
-                <button
-                  key={k}
-                  type="button"
-                  className={`chip ${kicker === k ? 'on' : ''}`}
-                  style={{ fontSize: '0.7rem', padding: '3px 8px' }}
-                  onClick={() => setKicker(k)}
-                >
-                  {k}
-                </button>
-              ))}
-            </div>
           </div>
 
           <div className="social-btn-row">

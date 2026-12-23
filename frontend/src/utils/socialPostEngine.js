@@ -315,22 +315,6 @@ export function renderSocialCardPng(canvas, payload = {}, formatKey = 'square', 
     ctx.fillText(BRAND_NAME, pad, headerY);
   }
 
-  // Category / editorial kicker pill (original brand voice, never competitor names)
-  const kickerRaw = payload.kicker
-    || (payload.kind === 'newsroom' ? 'DAILY BRIEF' : `${payload.category || 'NEPAL'} BRIEF`);
-  const catText = String(kickerRaw).toUpperCase();
-  ctx.font = `800 ${isWide ? 16 : 18}px Inter, system-ui, sans-serif`;
-  const pillW = ctx.measureText(catText).width + 30;
-  const pillH = isWide ? 32 : 38;
-  const pillX = isWide && hasPhoto ? pad : width - pad - pillW;
-  const pillY = isWide && hasPhoto ? headerY + 20 : headerY - 28;
-  ctx.fillStyle = accent;
-  ctx.beginPath();
-  ctx.roundRect(pillX, pillY, pillW, pillH, 999);
-  ctx.fill();
-  ctx.fillStyle = '#ffffff';
-  ctx.fillText(catText, pillX + 15, pillY + pillH * 0.69);
-
   // 3. Headline
   const titleFontSize = isWide ? (hasPhoto ? 36 : 44) : isStory ? 54 : (hasPhoto ? 44 : 52);
   const titleLineH = titleFontSize * 1.18;
@@ -339,8 +323,8 @@ export function renderSocialCardPng(canvas, payload = {}, formatKey = 'square', 
   const maxTitleLines = isWide ? 3 : isStory ? 4 : 3;
   const titleLines = wrapCanvasText(ctx, payload.title || '', textAreaW, maxTitleLines);
   let y = hasPhoto
-    ? (isWide ? pillY + pillH + 42 : heroH + (isStory ? 50 : 28))
-    : (isWide ? 150 : isStory ? 280 : 200);
+    ? (isWide ? headerY + 62 : heroH + (isStory ? 50 : 28))
+    : (isWide ? 140 : isStory ? 260 : 190);
 
   for (const line of titleLines) {
     ctx.fillText(line, pad, y);
