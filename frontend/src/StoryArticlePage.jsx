@@ -336,18 +336,6 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
                 <button type="button" className="btn" onClick={() => window.print()}>
                   🖨 {isNe ? 'प्रिन्ट' : 'Print'}
                 </button>
-                {isEditor && (
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => {
-                      window.history.replaceState(null, '', `#/editor?tab=studio&story=${encodeURIComponent(story.id)}`);
-                      setPage('editor');
-                    }}
-                  >
-                    ✏️ {isNe ? 'स्टुडियोमा खोल्नुहोस्' : 'Open in Studio'}
-                  </button>
-                )}
               </div>
             </div>
           </header>

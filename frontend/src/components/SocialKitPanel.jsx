@@ -2,8 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   SOCIAL_FORMATS,
   buildSocialCaptions,
+  loadSocialCardImage,
   renderSocialCardPng,
 } from '../utils/socialPostEngine.js';
+import { fetchOriginalArticleImage, canLookupOgImage } from '../utils/ogImageClient.js';
 
 const PLATFORMS = [
   { id: 'facebook', label: 'Facebook' },
@@ -18,9 +20,13 @@ export default function SocialKitPanel({
   subtitle = 'Ready-to-upload graphic & caption linking directly to this original article on your site',
 }) {
   const canvasRef = useRef(null);
+  const fileInputRef = useRef(null);
   const [platform, setPlatform] = useState('facebook');
   const [format, setFormat] = useState('square');
   const [theme, setTheme] = useState('dark');
+  const [showPhoto, setShowPhoto] = useState(true);
+  const [customPhotoUrl, setCustomPhotoUrl] = useState('');
+  const [loadedImg, setLoadedImg] = useState(null);
   const [captions, setCaptions] = useState({});
   const [copiedKey, setCopiedKey] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
@@ -37,10 +43,54 @@ export default function SocialKitPanel({
     setStatusMsg('');
   }, [payload, generated]);
 
+  // Reset custom upload when switching stories
+  useEffect(() => {
+    setCustomPhotoUrl('');
+  }, [payload?.id, payload?.title]);
+
+  // Resolve and CORS-load the original article photo (with og:image lookup fallback)
+  useEffect(() => {
+    if (!payload || !showPhoto) {
+      setLoadedImg(null);
+      return;
+    }
+    let active = true;
+    const candidate = customPhotoUrl || payload.imageUrl || '';
+
+    async function load() {
+      let img = candidate ? await loadSocialCardImage(candidate) : null;
+      if (!img && !customPhotoUrl && payload.articleUrl && canLookupOgImage(payload.articleUrl)) {
+        const ogUrl = await fetchOriginalArticleImage(payload.articleUrl);
+        if (ogUrl && active) {
+          img = await loadSocialCardImage(ogUrl);
+        }
+      }
+      if (active) setLoadedImg(img);
+    }
+
+    load();
+    return () => { active = false; };
+  }, [payload, showPhoto, customPhotoUrl]);
+
   useEffect(() => {
     if (!payload || !canvasRef.current) return;
-    renderSocialCardPng(canvasRef.current, payload, format, theme);
-  }, [payload, format, theme]);
+    renderSocialCardPng(canvasRef.current, payload, format, theme, showPhoto ? loadedImg : null);
+  }, [payload, format, theme, showPhoto, loadedImg]);
+
+  const handleUploadPhoto = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setCustomPhotoUrl(reader.result);
+        setShowPhoto(true);
+        setStatusMsg('Custom photo loaded into card!');
+        setTimeout(() => setStatusMsg(''), 2000);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   if (!payload) return null;
 
@@ -149,6 +199,27 @@ export default function SocialKitPanel({
             >
               {theme === 'dark' ? '🌙 Dark Card' : '☀️ Light Card'}
             </button>
+            <button
+              type="button"
+              className={`chip ${showPhoto ? 'on' : ''}`}
+              onClick={() => setShowPhoto((v) => !v)}
+            >
+              {showPhoto ? '🖼 Photo On' : '🖼 Photo Off'}
+            </button>
+            <button
+              type="button"
+              className="chip"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              ⬆ Upload Photo
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              style={{ display: 'none' }}
+              onChange={handleUploadPhoto}
+            />
           </div>
 
           <div className="social-btn-row">

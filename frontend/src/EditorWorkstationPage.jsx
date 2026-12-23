@@ -159,8 +159,14 @@ export function EditorWorkstationPage({ articles = [], feedStatus = {}, refetch,
       };
     }
     const targetId = selectedStoryId || articles[0]?.id;
+    const rawArticle = articles.find((a) => String(a.id) === String(targetId)) || null;
     const synthesized = targetId ? buildOriginalStoryArticle(targetId, articles) : null;
-    return synthesized?.socialPayload || null;
+    if (!synthesized?.socialPayload) return null;
+    return {
+      ...synthesized.socialPayload,
+      imageUrl: synthesized.leadImageUrl || rawArticle?.imageUrl || '',
+      articleUrl: rawArticle?.link || synthesized.sourceReports?.[0]?.url || '',
+    };
   }, [isEditor, studioMode, selectedBriefLang, selectedCaseId, selectedStoryId, briefEn, briefNe, enrichedCases, articles]);
 
   const trackEmergingCase = (em) => {

@@ -153,7 +153,44 @@ function wrapCanvasText(ctx, text, maxWidth, maxLines) {
   return lines;
 }
 
-export function renderSocialCardPng(canvas, payload = {}, formatKey = 'square', theme = 'dark') {
+function drawImageCover(ctx, img, x, y, w, h) {
+  const iw = img.naturalWidth || img.width;
+  const ih = img.naturalHeight || img.height;
+  if (!iw || !ih) return;
+  const scale = Math.max(w / iw, h / ih);
+  const sw = w / scale;
+  const sh = h / scale;
+  const sx = (iw - sw) / 2;
+  const sy = (ih - sh) / 2;
+  ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
+}
+
+/**
+ * Loads an image safely for canvas export (anonymous CORS).
+ * Local blob:/data: URLs always load untainted. Remote URLs that block
+ * CORS fail gracefully without tainting the canvas so Download PNG works.
+ */
+export function loadSocialCardImage(url) {
+  if (!url || typeof url !== 'string') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const img = new Image();
+    if (!url.startsWith('data:') && !url.startsWith('blob:')) {
+      img.crossOrigin = 'anonymous';
+    }
+    const timer = setTimeout(() => resolve(null), 5000);
+    img.onload = () => {
+      clearTimeout(timer);
+      resolve(img.naturalWidth > 0 ? img : null);
+    };
+    img.onerror = () => {
+      clearTimeout(timer);
+      resolve(null);
+    };
+    img.src = url;
+  });
+}
+
+export function renderSocialCardPng(canvas, payload = {}, formatKey = 'square', theme = 'dark', loadedImage = null) {
   if (!canvas) return;
   const fmt = SOCIAL_FORMATS[formatKey] || SOCIAL_FORMATS.square;
   const { width, height } = fmt;
@@ -167,11 +204,11 @@ export function renderSocialCardPng(canvas, payload = {}, formatKey = 'square', 
   const isStory = formatKey === 'story';
   const isWide = formatKey === 'landscape';
   const accent = payload.accentColor || CAT_COLORS[payload.category] || '#DC143C';
-  const pad = isWide ? 60 : 72;
-  const footerH = isStory ? 130 : isWide ? 82 : 96;
-  const contentW = width - pad * 2;
+  const hasPhoto = Boolean(loadedImage && (loadedImage.naturalWidth || loadedImage.width) > 0);
+  const pad = isWide ? 52 : 64;
+  const footerH = isStory ? 116 : isWide ? 76 : 86;
 
-  // 1. Background gradient
+  // 1. Base background
   const bgGrad = ctx.createLinearGradient(0, 0, width, height);
   if (isDark) {
     bgGrad.addColorStop(0, '#0b1220');
@@ -186,105 +223,167 @@ export function renderSocialCardPng(canvas, payload = {}, formatKey = 'square', 
 
   // Subtle decorative glow
   const glow = ctx.createRadialGradient(width * 0.85, height * 0.15, 20, width * 0.85, height * 0.15, width * 0.55);
-  glow.addColorStop(0, `${accent}33`);
+  glow.addColorStop(0, `${accent}30`);
   glow.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, width, height);
 
-  // Top Nepal crimson + royal stripe
+  // ── Photo Layout Geometry ────────────────────────────────────────
+  const heroH = hasPhoto ? (isStory ? Math.round(height * 0.42) : Math.round(height * 0.44)) : 0;
+  const widePhotoW = hasPhoto && isWide ? Math.round(width * 0.44) : 0;
+  const textAreaW = isWide && hasPhoto ? (width - widePhotoW - pad * 1.6) : (width - pad * 2);
+
+  if (hasPhoto && isWide) {
+    // Split editorial layout: right side full-bleed photo
+    const px = width - widePhotoW;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(px, 0, widePhotoW, height - footerH);
+    ctx.clip();
+    drawImageCover(ctx, loadedImage, px, 0, widePhotoW, height - footerH);
+    const sideFade = ctx.createLinearGradient(px, 0, px + 110, 0);
+    sideFade.addColorStop(0, isDark ? '#0f182a' : '#f1f5f9');
+    sideFade.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = sideFade;
+    ctx.fillRect(px, 0, 110, height - footerH);
+    ctx.restore();
+  } else if (hasPhoto) {
+    // Top hero photo band with seamless bottom scrim
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, width, heroH);
+    ctx.clip();
+    drawImageCover(ctx, loadedImage, 0, 0, width, heroH);
+    // Top subtle vignette for brand pill legibility
+    const topScrim = ctx.createLinearGradient(0, 0, 0, 150);
+    topScrim.addColorStop(0, 'rgba(5,10,20,0.72)');
+    topScrim.addColorStop(1, 'rgba(5,10,20,0)');
+    ctx.fillStyle = topScrim;
+    ctx.fillRect(0, 0, width, 150);
+    // Bottom blend into card body
+    const botScrim = ctx.createLinearGradient(0, heroH - 180, 0, heroH);
+    botScrim.addColorStop(0, 'rgba(0,0,0,0)');
+    botScrim.addColorStop(1, isDark ? '#0f1829' : '#f1f5f9');
+    ctx.fillStyle = botScrim;
+    ctx.fillRect(0, heroH - 180, width, 180);
+    ctx.restore();
+  }
+
+  // Top Nepal crimson + royal accent stripe
   const stripeGrad = ctx.createLinearGradient(0, 0, width, 0);
   stripeGrad.addColorStop(0, '#DC143C');
   stripeGrad.addColorStop(0.55, accent);
   stripeGrad.addColorStop(1, '#003893');
   ctx.fillStyle = stripeGrad;
-  ctx.fillRect(0, 0, width, 12);
+  ctx.fillRect(0, 0, width, 10);
 
-  // 2. Brand header — ONLY "Nepal Civic Intelligence" (per user preference)
-  const headerY = isWide ? 64 : isStory ? 130 : 88;
-  ctx.fillStyle = isDark ? '#e6edf3' : '#0f172a';
-  ctx.font = `800 ${isWide ? 28 : 34}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
-  ctx.fillText(BRAND_NAME, pad, headerY);
+  // 2. Brand header — "Nepal Civic Intelligence"
+  const headerY = isWide ? 54 : isStory ? 96 : 66;
+  ctx.font = `800 ${isWide ? 24 : 28}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
+  if (hasPhoto && !isWide) {
+    // High-contrast frosted pill on top of photo
+    const bw = ctx.measureText(BRAND_NAME).width + 32;
+    ctx.fillStyle = 'rgba(10,16,28,0.68)';
+    ctx.beginPath();
+    ctx.roundRect(pad - 10, headerY - 30, bw, 42, 999);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(BRAND_NAME, pad + 6, headerY - 1);
+  } else {
+    ctx.fillStyle = isDark ? '#e6edf3' : '#0f172a';
+    ctx.fillText(BRAND_NAME, pad, headerY);
+  }
 
-  // Category pill on top-right
-  const catText = String(payload.kind === 'newsroom' ? 'NEWSROOM DISPATCH' : (payload.category || 'NEPAL NEWS')).toUpperCase();
-  ctx.font = `800 ${isWide ? 18 : 22}px Inter, system-ui, sans-serif`;
-  const pillW = ctx.measureText(catText).width + 36;
-  const pillH = isWide ? 36 : 44;
-  const pillX = width - pad - pillW;
-  const pillY = headerY - pillH + 10;
-  ctx.fillStyle = `${accent}26`;
+  // Category pill
+  const catText = String(payload.kind === 'newsroom' ? 'NEWSROOM BRIEF' : (payload.category || 'NEPAL NEWS')).toUpperCase();
+  ctx.font = `800 ${isWide ? 16 : 19}px Inter, system-ui, sans-serif`;
+  const pillW = ctx.measureText(catText).width + 30;
+  const pillH = isWide ? 32 : 38;
+  const pillX = isWide && hasPhoto ? pad : width - pad - pillW;
+  const pillY = isWide && hasPhoto ? headerY + 20 : headerY - 28;
+  ctx.fillStyle = accent;
   ctx.beginPath();
   ctx.roundRect(pillX, pillY, pillW, pillH, 999);
   ctx.fill();
-  ctx.strokeStyle = `${accent}88`;
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  ctx.fillStyle = isDark ? '#ffffff' : accent;
-  ctx.fillText(catText, pillX + 18, pillY + pillH * 0.68);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(catText, pillX + 15, pillY + pillH * 0.69);
 
   // 3. Headline
-  const titleFontSize = isWide ? 48 : isStory ? 64 : 58;
-  const titleLineH = titleFontSize * 1.2;
+  const titleFontSize = isWide ? (hasPhoto ? 38 : 44) : isStory ? 56 : (hasPhoto ? 46 : 54);
+  const titleLineH = titleFontSize * 1.18;
   ctx.font = `900 ${titleFontSize}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
   ctx.fillStyle = isDark ? '#ffffff' : '#0f172a';
-  const titleLines = wrapCanvasText(ctx, payload.title || '', contentW, isWide ? 3 : isStory ? 5 : 4);
-  let y = isWide ? 168 : isStory ? 340 : 250;
+  const maxTitleLines = isWide ? 3 : isStory ? 4 : 3;
+  const titleLines = wrapCanvasText(ctx, payload.title || '', textAreaW, maxTitleLines);
+  let y = hasPhoto
+    ? (isWide ? pillY + pillH + 46 : heroH + (isStory ? 54 : 34))
+    : (isWide ? 156 : isStory ? 290 : 210);
+
   for (const line of titleLines) {
     ctx.fillText(line, pad, y);
     y += titleLineH;
   }
 
   // Accent divider
-  y += isWide ? 10 : 20;
+  y += isWide ? 6 : 10;
   ctx.fillStyle = accent;
-  ctx.fillRect(pad, y, 120, 6);
-  y += isWide ? 40 : 56;
+  ctx.fillRect(pad, y, 96, 5);
+  y += isWide ? 30 : 38;
 
-  // 4. Summary / bullets
-  const bodyFontSize = isWide ? 24 : isStory ? 34 : 30;
-  ctx.font = `500 ${bodyFontSize}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
-  ctx.fillStyle = isDark ? '#b8c4d4' : '#334155';
+  // 4. Engaging Summary + Key Bullets (strictly bounded above footer)
+  const bodyFontSize = isWide ? 20 : isStory ? 29 : (hasPhoto ? 24 : 28);
+  const summaryText = String(payload.summary || '').replace(/\s+/g, ' ').trim();
+  const bullets = Array.isArray(payload.bullets) ? payload.bullets.filter(Boolean).slice(0, isStory ? 3 : isWide ? 1 : 2) : [];
+  const bottomLimit = height - footerH - (isWide ? 54 : 68);
 
-  const bullets = Array.isArray(payload.bullets) ? payload.bullets.filter(Boolean).slice(0, isWide ? 2 : 3) : [];
-  if (bullets.length > 0 && !isWide) {
-    for (const b of bullets) {
-      const bLines = wrapCanvasText(ctx, `• ${b}`, contentW, 2);
-      for (const bl of bLines) {
-        if (y > height - footerH - 80) break;
-        ctx.fillText(bl, pad, y);
-        y += bodyFontSize * 1.38;
-      }
-      y += 14;
-    }
-  } else if (payload.summary) {
-    const sLines = wrapCanvasText(ctx, payload.summary, contentW, isWide ? 3 : isStory ? 6 : 4);
+  if (summaryText) {
+    ctx.font = `500 ${bodyFontSize}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
+    ctx.fillStyle = isDark ? '#cbd5e1' : '#334155';
+    const maxSLines = isWide ? 3 : isStory ? 4 : (hasPhoto ? 3 : 4);
+    const sLines = wrapCanvasText(ctx, summaryText, textAreaW, maxSLines);
     for (const sl of sLines) {
-      if (y > height - footerH - 80) break;
+      if (y > bottomLimit) break;
       ctx.fillText(sl, pad, y);
-      y += bodyFontSize * 1.4;
+      y += bodyFontSize * 1.38;
+    }
+    y += isWide ? 10 : 18;
+  }
+
+  if (bullets.length > 0 && !isWide && y < bottomLimit - 24) {
+    const bFont = isStory ? 25 : 21;
+    ctx.font = `600 ${bFont}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
+    ctx.fillStyle = isDark ? '#94a3b8' : '#475569';
+    for (const b of bullets) {
+      const bLines = wrapCanvasText(ctx, `▸ ${b}`, textAreaW, 2);
+      for (const bl of bLines) {
+        if (y > bottomLimit) break;
+        ctx.fillText(bl, pad, y);
+        y += bFont * 1.34;
+      }
+      y += 8;
     }
   }
 
-  // Source / location line above footer
+  // Source / location credit right above footer
   const metaText = [payload.source, payload.province, payload.timeAgo].filter(Boolean).join('  ·  ');
   if (metaText) {
-    ctx.font = `600 ${isWide ? 20 : 24}px Inter, system-ui, sans-serif`;
+    ctx.font = `600 ${isWide ? 17 : 21}px Inter, system-ui, sans-serif`;
     ctx.fillStyle = isDark ? '#8b9ab0' : '#64748b';
-    ctx.fillText(metaText, pad, height - footerH - 28);
+    ctx.fillText(metaText, pad, height - footerH - 22);
   }
 
-  // 5. Small dedicated bottom bar for the official website link
-  ctx.fillStyle = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.06)';
+  // 5. Clean bottom bar with official link + CTA
+  ctx.fillStyle = isDark ? 'rgba(255,255,255,0.07)' : 'rgba(15,23,42,0.06)';
   ctx.fillRect(0, height - footerH, width, footerH);
-  ctx.fillStyle = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(15,23,42,0.12)';
+  ctx.fillStyle = isDark ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.12)';
   ctx.fillRect(0, height - footerH, width, 2);
 
   const linkLabel = getSiteHost();
-  ctx.font = `600 ${isWide ? 20 : 22}px Inter, system-ui, sans-serif`;
-  ctx.fillStyle = isDark ? '#94a3b8' : '#475569';
-  ctx.fillText('Read full coverage:', pad, height - footerH / 2 + 7);
+  ctx.font = `700 ${isWide ? 18 : 21}px Inter, system-ui, sans-serif`;
+  ctx.fillStyle = isDark ? '#e2e8f0' : '#1e293b';
+  ctx.fillText('Read full story →', pad, height - footerH / 2 + 7);
 
-  ctx.font = `700 ${isWide ? 20 : 23}px "JetBrains Mono", Inter, monospace`;
+  ctx.font = `700 ${isWide ? 18 : 21}px "JetBrains Mono", Inter, monospace`;
   ctx.fillStyle = isDark ? '#60a5fa' : '#003893';
   const hostW = ctx.measureText(linkLabel).width;
   ctx.fillText(linkLabel, width - pad - hostW, height - footerH / 2 + 7);
