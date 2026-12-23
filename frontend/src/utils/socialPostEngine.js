@@ -81,17 +81,22 @@ export function buildSocialCaptions(payload = {}) {
   const fullSummary = String(payload.detailedSummary || payload.summary || '').replace(/\r\n/g, '\n').trim();
   const shortSummary = String(payload.summary || fullSummary).replace(/\s+/g, ' ').trim();
   const whyItMatters = String(payload.whyItMatters || '').trim();
+  const whatsNext = String(payload.whatsNext || '').trim();
+  const stats = Array.isArray(payload.stats) ? payload.stats.filter((s) => s && s.value).slice(0, 3) : [];
+  const statsLine = stats.length ? stats.map((s) => `• ${s.value}${s.label ? ` — ${s.label}` : ''}`).join('\n') : '';
   const cat = payload.category || 'politics';
   const catTags = CAT_HASHTAGS[cat] || '#NepalUpdates';
   const isNe = payload.lang === 'ne';
   const tags = isNe ? `#नेपाल #नेपालसमाचार #NepalCivicIntelligence` : `#Nepal #NepalNews ${catTags} #Explained`;
   const link = buildDeepLink(payload);
 
-  // Facebook — headline + full clear summary + follow CTA
+  // Facebook — headline + key stats + full clear summary + hook + follow CTA
   const fbParts = [
     `📌 ${title}`,
+    statsLine,
     fullSummary ? trimToLength(fullSummary, 900) : '',
     whyItMatters ? `${isNe ? 'किन महत्त्वपूर्ण छ?' : 'Why it matters:'} ${trimToLength(whyItMatters, 200)}` : '',
+    whatsNext ? `${isNe ? 'अब के हुन्छ?' : "What's next:"} ${trimToLength(whatsNext, 160)}` : '',
     isNe
       ? `👉 पूरा विवरण पढ्नुहोस्:\n${link}\n\nसजिलो र स्पष्ट समाचारका लागि ${BRAND_NAME} फलो गर्नुहोस् र यो पोस्ट सेभ गर्नुहोस्।`
       : `👉 Read full coverage:\n${link}\n\nFollow ${BRAND_NAME} for simple, no-fluff updates every day. Save this post for later.`,
@@ -249,9 +254,31 @@ export function renderSocialCardPng(canvas, payload = {}, formatKey = 'square', 
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, width, height);
 
-  // ── Photo Layout Geometry ────────────────────────────────────────
-  const heroH = hasPhoto ? (isStory ? Math.round(height * 0.42) : Math.round(height * 0.44)) : 0;
-  const widePhotoW = hasPhoto && isWide ? Math.round(width * 0.44) : 0;
+  // Subtle editorial micro-grid texture for designer depth
+  ctx.save();
+  ctx.strokeStyle = isDark ? 'rgba(255,255,255,0.025)' : 'rgba(15,23,42,0.03)';
+  ctx.lineWidth = 1;
+  const gridStep = 48;
+  for (let gx = 0; gx < width; gx += gridStep) {
+    ctx.beginPath();
+    ctx.moveTo(gx, 0);
+    ctx.lineTo(gx, height);
+    ctx.stroke();
+  }
+  for (let gy = 0; gy < height; gy += gridStep) {
+    ctx.beginPath();
+    ctx.moveTo(0, gy);
+    ctx.lineTo(width, gy);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // ── Dynamic Auto-Fill Layout Geometry ────────────────────────────
+  const rawSummaryForSizing = String(payload.detailedSummary || payload.summary || '').replace(/\s+/g, ' ').trim();
+  const isDense = rawSummaryForSizing.length > 360;
+  const heroRatio = isStory ? (isDense ? 0.36 : 0.43) : (isDense ? 0.36 : 0.45);
+  const heroH = hasPhoto ? Math.round(height * heroRatio) : 0;
+  const widePhotoW = hasPhoto && isWide ? Math.round(width * 0.42) : 0;
   const textAreaW = isWide && hasPhoto ? (width - widePhotoW - pad * 1.6) : (width - pad * 2);
 
   if (hasPhoto && isWide) {
@@ -315,16 +342,21 @@ export function renderSocialCardPng(canvas, payload = {}, formatKey = 'square', 
     ctx.fillText(BRAND_NAME, pad, headerY);
   }
 
-  // 3. Headline
-  const titleFontSize = isWide ? (hasPhoto ? 36 : 44) : isStory ? 54 : (hasPhoto ? 44 : 52);
+  // 3. Headline (auto-scaled so card always feels rich & balanced)
+  const titleLen = String(payload.title || '').length;
+  const titleFontSize = isWide
+    ? (titleLen > 85 ? 31 : hasPhoto ? 36 : 42)
+    : isStory
+      ? (titleLen > 95 ? 46 : 54)
+      : (titleLen > 95 ? 38 : hasPhoto ? 44 : 50);
   const titleLineH = titleFontSize * 1.18;
   ctx.font = `900 ${titleFontSize}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
   ctx.fillStyle = isDark ? '#ffffff' : '#0f172a';
   const maxTitleLines = isWide ? 3 : isStory ? 4 : 3;
   const titleLines = wrapCanvasText(ctx, payload.title || '', textAreaW, maxTitleLines);
   let y = hasPhoto
-    ? (isWide ? headerY + 62 : heroH + (isStory ? 50 : 28))
-    : (isWide ? 140 : isStory ? 260 : 190);
+    ? (isWide ? headerY + 58 : heroH + (isStory ? 48 : 30))
+    : (isWide ? 136 : isStory ? 240 : 184);
 
   for (const line of titleLines) {
     ctx.fillText(line, pad, y);
@@ -332,48 +364,95 @@ export function renderSocialCardPng(canvas, payload = {}, formatKey = 'square', 
   }
 
   // Accent divider
-  y += isWide ? 6 : 8;
+  y += isWide ? 4 : 8;
   ctx.fillStyle = accent;
   ctx.fillRect(pad, y, 88, 5);
-  y += isWide ? 28 : 34;
+  y += isWide ? 22 : 28;
 
-  // 4. Full, Clear Summary covering the headline (no confusing bullet takeaways)
-  const bodyFontSize = isWide ? 19 : isStory ? 29 : (hasPhoto ? 23 : 26);
-  const summaryText = String(payload.detailedSummary || payload.summary || '').replace(/\s+/g, ' ').trim();
+  // 3b. Optional Key Stat Tiles (auto-extracted concrete figures)
+  const statTiles = Array.isArray(payload.stats)
+    ? payload.stats.filter((s) => s && String(s.value || '').trim()).slice(0, isWide ? 2 : 3)
+    : [];
   const whyText = String(payload.whyItMatters || '').trim();
-  const bottomLimit = height - footerH - (isWide ? 42 : 52);
+  const whatsNextText = String(payload.whatsNext || '').trim();
+  const calloutText = [
+    whyText,
+    whatsNextText ? `${payload.lang === 'ne' ? 'अब के हुन्छ: ' : "What's next: "}${whatsNextText}` : '',
+  ].filter(Boolean).join('  •  ');
+  const bottomLimit = height - footerH - (isWide ? 26 : 32);
 
-  if (summaryText) {
-    ctx.font = `500 ${bodyFontSize}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
-    ctx.fillStyle = isDark ? '#dbe4f0' : '#1e293b';
-    const maxSLines = isWide ? 5 : isStory ? 11 : (hasPhoto ? 7 : 9);
-    const reserveForWhy = whyText ? (isWide ? 68 : 96) : 0;
-    const sLines = wrapCanvasText(ctx, summaryText, textAreaW, maxSLines);
-    for (const sl of sLines) {
-      if (y > bottomLimit - reserveForWhy) break;
-      ctx.fillText(sl, pad, y);
-      y += bodyFontSize * 1.4;
-    }
-    y += isWide ? 12 : 18;
+  if (statTiles.length > 0 && y < bottomLimit - 160) {
+    const gap = 14;
+    const tileW = (textAreaW - gap * (statTiles.length - 1)) / statTiles.length;
+    const tileH = isWide ? 64 : isStory ? 88 : 74;
+    statTiles.forEach((st, idx) => {
+      const tx = pad + idx * (tileW + gap);
+      ctx.fillStyle = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.05)';
+      ctx.beginPath();
+      ctx.roundRect(tx, y, tileW, tileH, 12);
+      ctx.fill();
+      ctx.strokeStyle = isDark ? `${accent}55` : `${accent}44`;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.font = `900 ${isWide ? 22 : isStory ? 30 : 25}px Inter, system-ui, sans-serif`;
+      ctx.fillStyle = isDark ? '#ffffff' : '#0f172a';
+      ctx.fillText(String(st.value).slice(0, 18), tx + 14, y + (isWide ? 28 : 34));
+
+      ctx.font = `600 ${isWide ? 12 : isStory ? 16 : 14}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
+      ctx.fillStyle = isDark ? '#94a3b8' : '#475569';
+      ctx.fillText(String(st.label || '').slice(0, 24), tx + 14, y + (isWide ? 49 : isStory ? 66 : 56));
+    });
+    y += tileH + (isWide ? 24 : 30);
   }
 
-  // Curiosity Hook / "WHY IT MATTERS" callout bar (drives saves & follows!)
-  if (whyText && y < bottomLimit - 56) {
-    ctx.font = `600 ${isWide ? 17 : 20}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
-    const wLines = wrapCanvasText(ctx, whyText, textAreaW - 34, 2);
-    const boxH = wLines.length * (isWide ? 24 : 28) + 28;
-    const boxY = Math.min(y + 6, bottomLimit - boxH + 10);
-    ctx.fillStyle = isDark ? `${accent}22` : `${accent}14`;
+  // 4. Full, Clear Summary — auto-scales to fill space cleanly above anchored callout
+  const summaryText = rawSummaryForSizing;
+  const calloutFont = isWide ? 16 : isStory ? 22 : 19;
+  const calloutLineH = isWide ? 22 : isStory ? 30 : 26;
+  let calloutLines = [];
+  let calloutBoxH = 0;
+  if (calloutText) {
+    ctx.font = `600 ${calloutFont}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
+    calloutLines = wrapCanvasText(ctx, calloutText, textAreaW - 36, isWide ? 2 : 3);
+    calloutBoxH = calloutLines.length * calloutLineH + 26;
+  }
+  const summaryBottom = calloutBoxH > 0 ? (bottomLimit - calloutBoxH - 18) : bottomLimit;
+  const availH = Math.max(80, summaryBottom - y);
+
+  if (summaryText) {
+    const bodyFontSize = isWide
+      ? (isDense ? 18 : 21)
+      : isStory
+        ? (isDense ? 28 : 33)
+        : (isDense ? 22 : 26);
+    const lineH = bodyFontSize * 1.42;
+    const maxSLines = Math.max(2, Math.floor(availH / lineH));
+    ctx.font = `500 ${bodyFontSize}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
+    ctx.fillStyle = isDark ? '#dbe4f0' : '#1e293b';
+    const sLines = wrapCanvasText(ctx, summaryText, textAreaW, maxSLines);
+    for (const sl of sLines) {
+      if (y > summaryBottom) break;
+      ctx.fillText(sl, pad, y);
+      y += lineH;
+    }
+  }
+
+  // Anchored "WHY IT MATTERS" / "WHAT'S NEXT" bar — eliminates awkward empty bottom space!
+  if (calloutLines.length > 0 && calloutBoxH > 0) {
+    const boxY = bottomLimit - calloutBoxH;
+    ctx.fillStyle = isDark ? `${accent}26` : `${accent}16`;
     ctx.beginPath();
-    ctx.roundRect(pad, boxY, textAreaW, boxH, 10);
+    ctx.roundRect(pad, boxY, textAreaW, calloutBoxH, 12);
     ctx.fill();
     ctx.fillStyle = accent;
-    ctx.fillRect(pad, boxY, 6, boxH);
-    ctx.fillStyle = isDark ? '#f1f5f9' : '#0f172a';
-    let wy = boxY + 26;
-    for (const wl of wLines) {
+    ctx.fillRect(pad, boxY, 7, calloutBoxH);
+    ctx.fillStyle = isDark ? '#f8fafc' : '#0f172a';
+    ctx.font = `600 ${calloutFont}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
+    let wy = boxY + 28;
+    for (const wl of calloutLines) {
       ctx.fillText(wl, pad + 20, wy);
-      wy += isWide ? 24 : 28;
+      wy += calloutLineH;
     }
   }
 

@@ -277,14 +277,15 @@ function buildSummarizePrompt({ lang, title, articles }) {
         'दिइएका स्रोत समाचारहरू मात्र प्रयोग गरी शुद्ध, सरल र पाठकले सजिलै बुझ्ने पत्रकारिता शैलीको नेपाली (देवनागरी) मा पूर्ण सारांश तयार गर्नुहोस्।',
         'अन्य मिडियाको नाम, "६ घण्टा अघि" जस्ता समय, अंग्रेजी शब्द वा अनुमान नराख्नुहोस्। वाक्य अधुरो नछोड्नुहोस्।',
         'तलको JSON संरचनामा मात्र जवाफ दिनुहोस्:',
-        '{"summary":"२ छोटो, आकर्षक र स्पष्ट वाक्यको मुख्य सारांश","detailedSummary":"स्रोत समाचारका सबै मुख्य तथ्य, पृष्ठभूमि, संख्या र प्रभाव समेटिएको २ देखि ३ पूर्ण अनुच्छेदको विस्तृत सारांश (\\n\\n ले छुट्याइएको)","keyPoints":["छोटो स्पष्ट तथ्य १","छोटो स्पष्ट तथ्य २","छोटो स्पष्ट तथ्य ३"],"whyItMatters":"पाठकलाई चासो लाग्ने १ प्रभावशाली वाक्य (यो किन महत्त्वपूर्ण छ)"}',
+        '{"summary":"२ छोटो, आकर्षक र स्पष्ट वाक्यको मुख्य सारांश","detailedSummary":"स्रोत समाचारका सबै मुख्य तथ्य, पृष्ठभूमि, संख्या र प्रभाव समेटिएको २ देखि ३ पूर्ण अनुच्छेदको विस्तृत सारांश (\\n\\n ले छुट्याइएको)","stats":[{"value":"मुख्य अंक/रकम","label":"छोटो २-३ शब्दको विवरण"}],"keyPoints":["छोटो स्पष्ट तथ्य १","छोटो स्पष्ट तथ्य २","छोटो स्पष्ट तथ्य ३"],"whyItMatters":"पाठकलाई चासो लाग्ने १ प्रभावशाली वाक्य (यो किन महत्त्वपूर्ण छ)","whatsNext":"अब के हुन्छ / ध्यान दिनुपर्ने अर्को कुरा १ छोटो वाक्यमा (नखुलेको भए खाली राख्नुहोस्)"}',
       ].join('\n')
     : [
         'You are the lead editor of Nepal Civic Intelligence — known for making complex news crystal clear, engaging, and effortless to read (Smart Brevity style).',
         'Synthesize ONLY the facts present in the source reports below. Never invent numbers, names, dates, or claims. Never cut sentences off halfway.',
         'Do NOT mention competitor outlet names, relative timestamps like "6h ago", or filler like "Verified across X outlets". Every line must sound like an original brief from Nepal Civic Intelligence.',
+        'Extract up to 3 concrete stats (numbers, amounts, dates, or counts) ONLY if explicitly stated in the report; otherwise return [].',
         'Respond strictly in JSON matching this schema:',
-        '{"summary":"2 crisp, engaging, plain-English sentences that hook the reader","detailedSummary":"2 to 3 complete paragraphs separated by \\n\\n covering all reported facts, context, key actors, figures, and developments","keyPoints":["Short punchy fact 1","Short punchy fact 2","Short punchy fact 3"],"whyItMatters":"1 compelling sentence explaining why readers should care about this"}',
+        '{"summary":"2 crisp, engaging, plain-English sentences that hook the reader","detailedSummary":"2 to 3 complete paragraphs separated by \\n\\n covering all reported facts, context, key actors, figures, and developments","stats":[{"value":"Rs 1.5B","label":"Water line project"}],"keyPoints":["Short punchy fact 1","Short punchy fact 2","Short punchy fact 3"],"whyItMatters":"1 compelling sentence explaining why readers should care about this","whatsNext":"1 short sentence on what happens next if stated in the report, otherwise empty string"}',
       ].join('\n');
 
   const userPrompt = [
@@ -515,10 +516,20 @@ export function createAiHandler({
         const parsedJson = aiRes.ok ? aiClient.extractJson(aiRes.text) : null;
         const summary = typeof parsedJson?.summary === 'string' ? parsedJson.summary.trim() : '';
         const detailedSummary = typeof parsedJson?.detailedSummary === 'string' ? parsedJson.detailedSummary.trim() : '';
+        const stats = Array.isArray(parsedJson?.stats)
+          ? parsedJson.stats
+              .filter(s => s && typeof s === 'object' && String(s.value || '').trim())
+              .map(s => ({
+                value: String(s.value || '').trim().slice(0, 24),
+                label: String(s.label || '').trim().slice(0, 42),
+              }))
+              .slice(0, 3)
+          : [];
         const keyPoints = Array.isArray(parsedJson?.keyPoints)
           ? parsedJson.keyPoints.map(p => String(p || '').trim()).filter(Boolean).slice(0, 5)
           : [];
         const whyItMatters = typeof parsedJson?.whyItMatters === 'string' ? parsedJson.whyItMatters.trim() : '';
+        const whatsNext = typeof parsedJson?.whatsNext === 'string' ? parsedJson.whatsNext.trim() : '';
 
         if (!aiRes.ok || (!summary && !detailedSummary && keyPoints.length === 0)) {
           if (extractiveFallback.detailedSummary) {
@@ -531,8 +542,10 @@ export function createAiHandler({
               fallbackUsed: false,
               summary: extractiveFallback.summary,
               detailedSummary: extractiveFallback.detailedSummary,
+              stats: [],
               keyPoints: [],
               whyItMatters: null,
+              whatsNext: null,
             });
           }
           return res.status(200).json({
@@ -543,8 +556,10 @@ export function createAiHandler({
             fallbackUsed: true,
             summary: null,
             detailedSummary: null,
+            stats: [],
             keyPoints: [],
             whyItMatters: null,
+            whatsNext: null,
           });
         }
 
@@ -557,8 +572,10 @@ export function createAiHandler({
           fallbackUsed: false,
           summary: summary || extractiveFallback.summary || null,
           detailedSummary: detailedSummary || extractiveFallback.detailedSummary || null,
+          stats,
           keyPoints,
           whyItMatters: whyItMatters || null,
+          whatsNext: whatsNext || null,
         });
       }
 

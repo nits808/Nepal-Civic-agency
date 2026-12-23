@@ -43,8 +43,10 @@ export default function SocialKitPanel({
       lang: cardLang,
       summary: aiPolish?.summary || payload.summary,
       detailedSummary: aiPolish?.detailedSummary || aiPolish?.summary || payload.detailedSummary || payload.summary,
+      stats: aiPolish?.stats?.length ? aiPolish.stats : (payload.stats || []),
       bullets: [],
       whyItMatters: aiPolish?.whyItMatters || payload.whyItMatters || '',
+      whatsNext: aiPolish?.whatsNext || payload.whatsNext || '',
     };
   }, [payload, cardLang, aiPolish]);
 
@@ -59,12 +61,38 @@ export default function SocialKitPanel({
     setCopiedKey('');
   }, [effectivePayload, generated]);
 
-  // Reset overrides when switching stories
+  // Reset overrides when switching stories & auto-run cached AI Polish seamlessly
   useEffect(() => {
     setCustomPhotoUrl('');
     setAiPolish(null);
     setStatusMsg('');
-  }, [payload?.id, payload?.title]);
+    if (!payload) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      if (cancelled) return;
+      fetchAiStorySummary({
+        cacheId: `studio:${payload.id || payload.title?.slice(0, 48)}`,
+        title: payload.title,
+        url: payload.articleUrl || '',
+        lang: cardLang,
+        articles: [{
+          title: payload.title,
+          description: payload.detailedSummary || payload.summary || '',
+          source: 'Nepal Civic Intelligence',
+          date: '',
+          url: payload.articleUrl || '',
+        }],
+      }).then((res) => {
+        if (!cancelled && res && (res.summary || res.detailedSummary || res.stats?.length)) {
+          setAiPolish(res);
+        }
+      });
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [payload?.id, payload?.title]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleAiPolish = async (langOverride) => {
     if (!payload || polishing) return;

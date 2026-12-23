@@ -99,8 +99,10 @@ export async function fetchAiStorySummary({ cacheId, title, url, articles, lang 
       const result = {
         summary: json.summary || null,
         detailedSummary: json.detailedSummary || null,
+        stats: Array.isArray(json.stats) ? json.stats : [],
         keyPoints: Array.isArray(json.keyPoints) ? json.keyPoints : [],
         whyItMatters: json.whyItMatters || null,
+        whatsNext: json.whatsNext || null,
         provider: json.provider || 'gemini',
         model: json.model || null,
       };
