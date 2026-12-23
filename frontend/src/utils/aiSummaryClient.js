@@ -89,10 +89,14 @@ export async function fetchAiStorySummary({ cacheId, title, articles, lang = 'en
       if (!res.ok) return null;
       const json = await res.json();
       if (!json?.ok || json.fallbackUsed) return null;
-      const hasContent = (json.summary && json.summary.length > 0) || (Array.isArray(json.keyPoints) && json.keyPoints.length > 0);
+      const hasContent =
+        (json.summary && json.summary.length > 0) ||
+        (json.detailedSummary && json.detailedSummary.length > 0) ||
+        (Array.isArray(json.keyPoints) && json.keyPoints.length > 0);
       if (!hasContent) return null;
       const result = {
         summary: json.summary || null,
+        detailedSummary: json.detailedSummary || null,
         keyPoints: Array.isArray(json.keyPoints) ? json.keyPoints : [],
         whyItMatters: json.whyItMatters || null,
         provider: json.provider || 'gemini',

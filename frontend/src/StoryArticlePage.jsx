@@ -70,6 +70,7 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
   const [storyId, setStoryId] = useState(readHashId);
   const [copiedLink, setCopiedLink] = useState(false);
   const [aiSummary, setAiSummary] = useState(null);
+  const [summaryExpanded, setSummaryExpanded] = useState(false);
 
   useEffect(() => {
     const onHash = () => {
@@ -129,6 +130,7 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
 
     let active = true;
     setAiSummary(null);
+    setSummaryExpanded(false);
     fetchAiStorySummary({
       cacheId: story.id,
       title: story.headline,
@@ -267,6 +269,49 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
 
             <h1 className="st-headline">{story.headline}</h1>
             <p className="st-deck">{aiSummary?.summary || story.deck}</p>
+            {aiSummary?.detailedSummary && (
+              <div style={{ marginTop: 8, marginBottom: 14 }}>
+                {summaryExpanded && (
+                  <div
+                    style={{
+                      marginBottom: 8,
+                      padding: '12px 14px',
+                      borderRadius: 10,
+                      background: 'var(--bg-2)',
+                      border: '1px solid var(--border)',
+                      color: 'var(--text-2)',
+                      fontSize: '0.94rem',
+                      lineHeight: 1.65,
+                    }}
+                  >
+                    {aiSummary.detailedSummary
+                      .split(/\n{2,}/)
+                      .map((p) => p.trim())
+                      .filter(Boolean)
+                      .map((para, idx) => (
+                        <p key={idx} style={{ margin: idx === 0 ? 0 : '10px 0 0' }}>{para}</p>
+                      ))}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSummaryExpanded((v) => !v)}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    padding: 0,
+                    color: '#1a6aff',
+                    fontWeight: 700,
+                    fontSize: '0.84rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {summaryExpanded
+                    ? (isNe ? 'कम देखाउनुहोस् ▲' : 'Show less ▲')
+                    : (isNe ? 'पूर्ण सारांश हेर्नुहोस् (थप हेर्नुहोस्) ▼' : 'See more (full summary) ▼')}
+                </button>
+              </div>
+            )}
 
             <div className="st-byline-bar">
               <div className="st-byline-left">

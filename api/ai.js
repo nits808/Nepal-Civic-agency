@@ -268,17 +268,17 @@ function buildSummarizePrompt({ lang, title, articles }) {
   const systemPrompt = lang === 'ne'
     ? [
         'तपाईं नेपाल सिभिक एजेन्सीका वरिष्ठ सम्पादक हुनुहुन्छ।',
-        'दिइएका स्रोत समाचारहरू मात्र प्रयोग गरी शुद्ध, सरल र पत्रकारिता शैलीको नेपाली (देवनागरी) मा सटीक सारांश तयार गर्नुहोस्।',
-        'अंग्रेजी शब्द वा अनुमान नराख्नुहोस्।',
+        'दिइएका स्रोत समाचारहरू मात्र प्रयोग गरी शुद्ध, सरल र पत्रकारिता शैलीको नेपाली (देवनागरी) मा पूर्ण र सटीक सारांश तयार गर्नुहोस्।',
+        'अंग्रेजी शब्द वा अनुमान नराख्नुहोस्। वाक्य अधुरो नछोड्नुहोस्।',
         'तलको JSON संरचनामा मात्र जवाफ दिनुहोस्:',
-        '{"summary":"२ वाक्यको स्पष्ट मुख्य सारांश","keyPoints":["मुख्य तथ्य १","मुख्य तथ्य २","मुख्य तथ्य ३"],"whyItMatters":"सार्वजनिक वा नीतिगत प्रभाव १ वाक्यमा"}',
+        '{"summary":"२ वाक्यको स्पष्ट मुख्य सारांश","detailedSummary":"स्रोत समाचारहरूका सबै मुख्य तथ्य, पृष्ठभूमि, संख्या, संलग्न निकाय र प्रभाव समेटिएको २ देखि ३ पूर्ण अनुच्छेदको विस्तृत समाचार सारांश (वाक्यहरू बीच \\n\\n प्रयोग गर्नुहोस्)","keyPoints":["मुख्य तथ्य १","मुख्य तथ्य २","मुख्य तथ्य ३","मुख्य तथ्य ४"],"whyItMatters":"सार्वजनिक वा नीतिगत प्रभाव १ वाक्यमा"}',
       ].join('\n')
     : [
         'You are a senior editor at Nepal Civic Agency.',
-        'Synthesize ONLY the facts present in the source reports below. Never invent numbers, names, dates, or claims.',
-        'Do NOT write generic filler like "Verified across X outlets" or "Institutions mentioned". Every bullet must state a concrete fact, decision, figure, or development from the reports.',
+        'Synthesize ONLY the facts present in the source reports below. Never invent numbers, names, dates, or claims. Never cut sentences off halfway.',
+        'Do NOT write generic filler like "Verified across X outlets" or "Institutions mentioned". Every sentence and bullet must state concrete facts, decisions, figures, actors, or developments from the reports.',
         'Respond strictly in JSON matching this schema:',
-        '{"summary":"2 crisp journalistic sentences","keyPoints":["Concrete fact 1","Concrete fact 2","Concrete fact 3"],"whyItMatters":"1 concise sentence on public or civic impact"}',
+        '{"summary":"2 crisp journalistic sentences covering the core news","detailedSummary":"2 to 3 complete, thorough paragraphs separated by \\n\\n covering all reported facts, context, key actors, figures, and developments without truncation","keyPoints":["Concrete fact 1","Concrete fact 2","Concrete fact 3","Concrete fact 4"],"whyItMatters":"1 concise sentence on public or civic impact"}',
       ].join('\n');
 
   const userPrompt = [
@@ -456,7 +456,7 @@ export function createAiHandler({
           systemPrompt,
           messages: [{ role: 'user', text: userPrompt }],
           temperature: 0.15,
-          maxOutputTokens: 500,
+          maxOutputTokens: 1100,
           jsonMode: true,
           totalBudgetMs: 7000,
           maxAttempts: 2,
@@ -464,12 +464,13 @@ export function createAiHandler({
 
         const parsedJson = aiRes.ok ? aiClient.extractJson(aiRes.text) : null;
         const summary = typeof parsedJson?.summary === 'string' ? parsedJson.summary.trim() : '';
+        const detailedSummary = typeof parsedJson?.detailedSummary === 'string' ? parsedJson.detailedSummary.trim() : '';
         const keyPoints = Array.isArray(parsedJson?.keyPoints)
-          ? parsedJson.keyPoints.map(p => String(p || '').trim()).filter(Boolean).slice(0, 4)
+          ? parsedJson.keyPoints.map(p => String(p || '').trim()).filter(Boolean).slice(0, 5)
           : [];
         const whyItMatters = typeof parsedJson?.whyItMatters === 'string' ? parsedJson.whyItMatters.trim() : '';
 
-        if (!aiRes.ok || (!summary && keyPoints.length === 0)) {
+        if (!aiRes.ok || (!summary && !detailedSummary && keyPoints.length === 0)) {
           return res.status(200).json({
             ok: true,
             lang: validation.lang,
@@ -477,6 +478,7 @@ export function createAiHandler({
             model: null,
             fallbackUsed: true,
             summary: null,
+            detailedSummary: null,
             keyPoints: [],
             whyItMatters: null,
           });
@@ -490,6 +492,7 @@ export function createAiHandler({
           model: aiRes.model,
           fallbackUsed: false,
           summary: summary || null,
+          detailedSummary: detailedSummary || null,
           keyPoints,
           whyItMatters: whyItMatters || null,
         });
