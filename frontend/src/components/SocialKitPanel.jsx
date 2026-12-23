@@ -6,6 +6,9 @@ import {
   renderSocialCardPng,
 } from '../utils/socialPostEngine.js';
 import { fetchOriginalArticleImage, canLookupOgImage } from '../utils/ogImageClient.js';
+import { fetchAiStorySummary } from '../utils/aiSummaryClient.js';
+
+const KICKER_OPTIONS = ['NEPAL BRIEF', 'MUST KNOW', 'DEEP DIVE', 'EXPLAINED', 'BREAKING'];
 
 const PLATFORMS = [
   { id: 'facebook', label: 'Facebook' },
@@ -27,26 +30,75 @@ export default function SocialKitPanel({
   const [showPhoto, setShowPhoto] = useState(true);
   const [customPhotoUrl, setCustomPhotoUrl] = useState('');
   const [loadedImg, setLoadedImg] = useState(null);
+  const [cardLang, setCardLang] = useState('en');
+  const [kicker, setKicker] = useState('MUST KNOW');
+  const [aiPolish, setAiPolish] = useState(null);
+  const [polishing, setPolishing] = useState(false);
   const [captions, setCaptions] = useState({});
   const [copiedKey, setCopiedKey] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
 
+  const effectivePayload = useMemo(() => {
+    if (!payload) return null;
+    return {
+      ...payload,
+      lang: cardLang,
+      kicker,
+      summary: aiPolish?.summary || payload.summary,
+      bullets: aiPolish?.keyPoints?.length ? aiPolish.keyPoints : payload.bullets,
+      whyItMatters: aiPolish?.whyItMatters || payload.whyItMatters || '',
+    };
+  }, [payload, cardLang, kicker, aiPolish]);
+
   const generated = useMemo(
-    () => (payload ? buildSocialCaptions(payload) : { facebook: '', x: '', linkedin: '', whatsapp: '', link: '' }),
-    [payload]
+    () => (effectivePayload ? buildSocialCaptions(effectivePayload) : { facebook: '', x: '', linkedin: '', whatsapp: '', link: '' }),
+    [effectivePayload]
   );
 
   useEffect(() => {
-    if (!payload) return;
+    if (!effectivePayload) return;
     setCaptions(generated);
     setCopiedKey('');
-    setStatusMsg('');
-  }, [payload, generated]);
+  }, [effectivePayload, generated]);
 
-  // Reset custom upload when switching stories
+  // Reset overrides when switching stories
   useEffect(() => {
     setCustomPhotoUrl('');
+    setAiPolish(null);
+    setStatusMsg('');
   }, [payload?.id, payload?.title]);
+
+  const handleAiPolish = async (langOverride) => {
+    if (!payload || polishing) return;
+    const targetLang = langOverride || cardLang;
+    setPolishing(true);
+    setStatusMsg(targetLang === 'ne' ? 'AI le Nepali brief banaundai xa…' : 'Polishing full article summary with AI…');
+    try {
+      const res = await fetchAiStorySummary({
+        cacheId: `studio:${payload.id || payload.title?.slice(0, 48)}`,
+        title: payload.title,
+        url: payload.articleUrl || '',
+        lang: targetLang,
+        articles: [{
+          title: payload.title,
+          description: payload.summary || '',
+          source: 'Nepal Civic Intelligence',
+          date: '',
+          url: payload.articleUrl || '',
+        }],
+      });
+      if (res && (res.summary || res.keyPoints?.length)) {
+        setAiPolish(res);
+        setStatusMsg(res.provider === 'article-extract'
+          ? 'Loaded clean full article text into card & captions!'
+          : 'AI polished hook, summary & key points!');
+      } else {
+        setStatusMsg('Using current story text (AI key unavailable on server).');
+      }
+    } finally {
+      setPolishing(false);
+    }
+  };
 
   // Resolve and CORS-load the original article photo (with og:image lookup fallback)
   useEffect(() => {
@@ -73,9 +125,9 @@ export default function SocialKitPanel({
   }, [payload, showPhoto, customPhotoUrl]);
 
   useEffect(() => {
-    if (!payload || !canvasRef.current) return;
-    renderSocialCardPng(canvasRef.current, payload, format, theme, showPhoto ? loadedImg : null);
-  }, [payload, format, theme, showPhoto, loadedImg]);
+    if (!effectivePayload || !canvasRef.current) return;
+    renderSocialCardPng(canvasRef.current, effectivePayload, format, theme, showPhoto ? loadedImg : null);
+  }, [effectivePayload, format, theme, showPhoto, loadedImg]);
 
   const handleUploadPhoto = (e) => {
     const file = e.target.files?.[0];
@@ -213,6 +265,26 @@ export default function SocialKitPanel({
             >
               ⬆ Upload Photo
             </button>
+            <button
+              type="button"
+              className={`chip ${cardLang === 'ne' ? 'on' : ''}`}
+              onClick={() => {
+                const next = cardLang === 'en' ? 'ne' : 'en';
+                setCardLang(next);
+                setAiPolish(null);
+                handleAiPolish(next);
+              }}
+            >
+              {cardLang === 'ne' ? '🌐 नेपाली' : '🌐 EN'}
+            </button>
+            <button
+              type="button"
+              className="chip on"
+              onClick={() => handleAiPolish(cardLang)}
+              disabled={polishing}
+            >
+              {polishing ? '⏳ Polishing…' : '✨ AI Polish'}
+            </button>
             <input
               ref={fileInputRef}
               type="file"
@@ -220,6 +292,22 @@ export default function SocialKitPanel({
               style={{ display: 'none' }}
               onChange={handleUploadPhoto}
             />
+          </div>
+
+          <div className="social-controls-row" style={{ marginTop: 6 }}>
+            <div className="social-chip-group">
+              {KICKER_OPTIONS.map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  className={`chip ${kicker === k ? 'on' : ''}`}
+                  style={{ fontSize: '0.7rem', padding: '3px 8px' }}
+                  onClick={() => setKicker(k)}
+                >
+                  {k}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="social-btn-row">

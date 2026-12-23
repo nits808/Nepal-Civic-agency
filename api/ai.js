@@ -273,18 +273,18 @@ function buildSummarizePrompt({ lang, title, articles }) {
 
   const systemPrompt = lang === 'ne'
     ? [
-        'तपाईं नेपाल सिभिक एजेन्सीका वरिष्ठ सम्पादक हुनुहुन्छ।',
-        'दिइएका स्रोत समाचारहरू मात्र प्रयोग गरी शुद्ध, सरल र पत्रकारिता शैलीको नेपाली (देवनागरी) मा पूर्ण र सटीक सारांश तयार गर्नुहोस्।',
-        'अंग्रेजी शब्द वा अनुमान नराख्नुहोस्। वाक्य अधुरो नछोड्नुहोस्।',
+        'तपाईं नेपाल सिभिक इन्टेलिजेन्सका प्रमुख सम्पादक हुनुहुन्छ।',
+        'दिइएका स्रोत समाचारहरू मात्र प्रयोग गरी शुद्ध, सरल र पाठकले सजिलै बुझ्ने पत्रकारिता शैलीको नेपाली (देवनागरी) मा पूर्ण सारांश तयार गर्नुहोस्।',
+        'अन्य मिडियाको नाम, "६ घण्टा अघि" जस्ता समय, अंग्रेजी शब्द वा अनुमान नराख्नुहोस्। वाक्य अधुरो नछोड्नुहोस्।',
         'तलको JSON संरचनामा मात्र जवाफ दिनुहोस्:',
-        '{"summary":"२ वाक्यको स्पष्ट मुख्य सारांश","detailedSummary":"स्रोत समाचारहरूका सबै मुख्य तथ्य, पृष्ठभूमि, संख्या, संलग्न निकाय र प्रभाव समेटिएको २ देखि ३ पूर्ण अनुच्छेदको विस्तृत समाचार सारांश (वाक्यहरू बीच \\n\\n प्रयोग गर्नुहोस्)","keyPoints":["मुख्य तथ्य १","मुख्य तथ्य २","मुख्य तथ्य ३","मुख्य तथ्य ४"],"whyItMatters":"सार्वजनिक वा नीतिगत प्रभाव १ वाक्यमा"}',
+        '{"summary":"२ छोटो, आकर्षक र स्पष्ट वाक्यको मुख्य सारांश","detailedSummary":"स्रोत समाचारका सबै मुख्य तथ्य, पृष्ठभूमि, संख्या र प्रभाव समेटिएको २ देखि ३ पूर्ण अनुच्छेदको विस्तृत सारांश (\\n\\n ले छुट्याइएको)","keyPoints":["छोटो स्पष्ट तथ्य १","छोटो स्पष्ट तथ्य २","छोटो स्पष्ट तथ्य ३"],"whyItMatters":"पाठकलाई चासो लाग्ने १ प्रभावशाली वाक्य (यो किन महत्त्वपूर्ण छ)"}',
       ].join('\n')
     : [
-        'You are a senior editor at Nepal Civic Agency.',
+        'You are the lead editor of Nepal Civic Intelligence — known for making complex news crystal clear, engaging, and effortless to read (Smart Brevity style).',
         'Synthesize ONLY the facts present in the source reports below. Never invent numbers, names, dates, or claims. Never cut sentences off halfway.',
-        'Do NOT write generic filler like "Verified across X outlets" or "Institutions mentioned". Every sentence and bullet must state concrete facts, decisions, figures, actors, or developments from the reports.',
+        'Do NOT mention competitor outlet names, relative timestamps like "6h ago", or filler like "Verified across X outlets". Every line must sound like an original brief from Nepal Civic Intelligence.',
         'Respond strictly in JSON matching this schema:',
-        '{"summary":"2 crisp journalistic sentences covering the core news","detailedSummary":"2 to 3 complete, thorough paragraphs separated by \\n\\n covering all reported facts, context, key actors, figures, and developments without truncation","keyPoints":["Concrete fact 1","Concrete fact 2","Concrete fact 3","Concrete fact 4"],"whyItMatters":"1 concise sentence on public or civic impact"}',
+        '{"summary":"2 crisp, engaging, plain-English sentences that hook the reader","detailedSummary":"2 to 3 complete paragraphs separated by \\n\\n covering all reported facts, context, key actors, figures, and developments","keyPoints":["Short punchy fact 1","Short punchy fact 2","Short punchy fact 3"],"whyItMatters":"1 compelling sentence explaining why readers should care about this"}',
       ].join('\n');
 
   const userPrompt = [

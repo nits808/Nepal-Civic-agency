@@ -93,6 +93,7 @@ async function checkBackendHealth() {
 async function fetchFromBackend() {
   const r = await fetch(`${BACKEND_URL}/api/articles?limit=1000`, {
     headers: { 'Accept': 'application/json' },
+    cache: 'no-store',
   });
   if (!r.ok) throw new Error(`Backend HTTP ${r.status}`);
   const data = await r.json();
@@ -347,13 +348,25 @@ export function useNews() {
     const isSilentBg = isRefresh && !manual;
 
     try {
-      // 1. Show cached data instantly on first load
+      // 1. Show cached data instantly on first load, then silently revalidate from backend
       const cached = readCache();
       if (cached && !isRefresh) {
         commitArticles(Array.isArray(cached.articles) ? cached.articles : []);
         setFeedStatus(cached.feedStatus || {});
         setLoading(false);
-        // Cache is still fresh — don't immediately re-hammer 40 RSS feeds on page load
+        const health = await checkBackendHealth();
+        if (health.ok && mountedRef.current) {
+          const { articles: arts, feedStatus: fs } = await fetchFromBackend();
+          if (mountedRef.current && arts.length > 0) {
+            const merged = mergeArticles(articlesRef.current, arts);
+            commitArticles(merged);
+            setFeedStatus(prev => ({ ...prev, ...fs }));
+            setLastUpdated(new Date());
+            writeCache(merged, fs, 'backend');
+            enhanceImages(merged);
+          }
+          if (health.wsEnabled) connectWebSocket();
+        }
         setIsRefreshing(false);
         inFlightRef.current = false;
         return;

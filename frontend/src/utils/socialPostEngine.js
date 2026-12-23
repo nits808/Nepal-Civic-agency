@@ -80,35 +80,40 @@ export function buildSocialCaptions(payload = {}) {
   const title = String(payload.title || 'Latest Nepal Civic Update').trim();
   const summary = String(payload.summary || '').replace(/\s+/g, ' ').trim();
   const bullets = Array.isArray(payload.bullets) ? payload.bullets.filter(Boolean).slice(0, 3) : [];
+  const whyItMatters = String(payload.whyItMatters || '').trim();
   const cat = payload.category || 'politics';
   const catTags = CAT_HASHTAGS[cat] || '#NepalUpdates';
-  const tags = `#Nepal #NepalNews ${catTags}`;
+  const isNe = payload.lang === 'ne';
+  const tags = isNe ? `#नेपाल #नेपालसमाचार #NepalCivicIntelligence` : `#Nepal #NepalNews ${catTags} #Explained`;
   const link = buildDeepLink(payload);
-  const sourceLine = payload.source ? `Source: ${payload.source}` : '';
-  const locLine = payload.province ? ` | ${payload.province}` : '';
 
-  // Facebook — engaging hook + crisp bullets + CTA link
+  // Facebook — scroll-stopping hook + easy-to-read breakdown + follow CTA
   const fbParts = [
-    `🚨 ${title}`,
-    summary ? trimToLength(summary, 280) : '',
-    bullets.length ? bullets.map((b) => `• ${trimToLength(b, 140)}`).join('\n') : '',
-    sourceLine ? `📰 ${sourceLine}${locLine}` : '',
-    `👉 Read full coverage on ${BRAND_NAME}:\n${link}`,
+    isNe ? `📌 ${title}` : `📌 ${title}`,
+    summary ? trimToLength(summary, 300) : '',
+    bullets.length
+      ? (isNe ? 'मुख्य बुँदाहरू:\n' : 'Quick breakdown:\n') + bullets.map((b, i) => `0${i + 1}. ${trimToLength(b, 150)}`).join('\n')
+      : '',
+    whyItMatters ? `${isNe ? 'किन महत्त्वपूर्ण छ?' : 'Why it matters:'} ${trimToLength(whyItMatters, 180)}` : '',
+    isNe
+      ? `👉 पूरा विवरण पढ्नुहोस्:\n${link}\n\nसजिलो र स्पष्ट समाचारका लागि ${BRAND_NAME} फलो गर्नुहोस् र यो पोस्ट सेभ गर्नुहोस्।`
+      : `👉 Read the full clear brief:\n${link}\n\nFollow ${BRAND_NAME} for simple, no-fluff updates every day. Save this post for later.`,
     tags,
   ].filter(Boolean);
   const facebook = fbParts.join('\n\n');
 
   // X / Twitter — strictly <= 280 characters
-  const xSuffix = `\n\n${link}\n${tags}`;
+  const xSuffix = `\n\n${link}\n${tags.split(' ').slice(0, 2).join(' ')}`;
   const maxTitleLen = Math.max(40, 280 - xSuffix.length - 4);
   const x = `${trimToLength(title, maxTitleLen)}${xSuffix}`.slice(0, 280);
 
-  // LinkedIn — structured civic briefing tone
+  // LinkedIn — Smart Brevity executive style
   const liParts = [
     title,
-    summary ? trimToLength(summary, 320) : '',
-    bullets.length ? `Key points:\n${bullets.map((b) => `→ ${trimToLength(b, 160)}`).join('\n')}` : '',
-    `Full brief & cited sources on ${BRAND_NAME}: ${link}`,
+    summary ? trimToLength(summary, 340) : '',
+    bullets.length ? `${isNe ? 'मुख्य तथ्यहरू:' : 'The big picture:'}\n${bullets.map((b, i) => `0${i + 1}. ${trimToLength(b, 160)}`).join('\n')}` : '',
+    whyItMatters ? `${isNe ? 'प्रभाव:' : 'Why it matters:'} ${trimToLength(whyItMatters, 180)}` : '',
+    isNe ? `पूरा विश्लेषण पढ्नुहोस्: ${link}` : `Read the full brief on ${BRAND_NAME}: ${link}`,
     tags,
   ].filter(Boolean);
   const linkedin = liParts.join('\n\n');
@@ -116,10 +121,10 @@ export function buildSocialCaptions(payload = {}) {
   // WhatsApp / Viber / Telegram — bold readable quick share
   const waParts = [
     `*${title}*`,
-    summary ? trimToLength(summary, 220) : '',
-    bullets.length ? bullets.map((b) => `• ${trimToLength(b, 110)}`).join('\n') : '',
-    `Read more: ${link}`,
-    sourceLine ? `_${sourceLine}_` : '',
+    summary ? trimToLength(summary, 240) : '',
+    bullets.length ? bullets.map((b, i) => `0${i + 1}. ${trimToLength(b, 120)}`).join('\n') : '',
+    whyItMatters ? `_${isNe ? 'किन महत्त्वपूर्ण छ' : 'Why it matters'}: ${trimToLength(whyItMatters, 140)}_` : '',
+    isNe ? `पूरा पढ्नुहोस्: ${link}` : `Read full story: ${link}`,
   ].filter(Boolean);
   const whatsapp = waParts.join('\n\n');
 
@@ -294,9 +299,11 @@ export function renderSocialCardPng(canvas, payload = {}, formatKey = 'square', 
     ctx.fillText(BRAND_NAME, pad, headerY);
   }
 
-  // Category pill
-  const catText = String(payload.kind === 'newsroom' ? 'NEWSROOM BRIEF' : (payload.category || 'NEPAL NEWS')).toUpperCase();
-  ctx.font = `800 ${isWide ? 16 : 19}px Inter, system-ui, sans-serif`;
+  // Category / editorial kicker pill (original brand voice, never competitor names)
+  const kickerRaw = payload.kicker
+    || (payload.kind === 'newsroom' ? 'DAILY BRIEF' : `${payload.category || 'NEPAL'} BRIEF`);
+  const catText = String(kickerRaw).toUpperCase();
+  ctx.font = `800 ${isWide ? 16 : 18}px Inter, system-ui, sans-serif`;
   const pillW = ctx.measureText(catText).width + 30;
   const pillH = isWide ? 32 : 38;
   const pillX = isWide && hasPhoto ? pad : width - pad - pillW;
@@ -309,15 +316,15 @@ export function renderSocialCardPng(canvas, payload = {}, formatKey = 'square', 
   ctx.fillText(catText, pillX + 15, pillY + pillH * 0.69);
 
   // 3. Headline
-  const titleFontSize = isWide ? (hasPhoto ? 38 : 44) : isStory ? 56 : (hasPhoto ? 46 : 54);
+  const titleFontSize = isWide ? (hasPhoto ? 36 : 44) : isStory ? 54 : (hasPhoto ? 44 : 52);
   const titleLineH = titleFontSize * 1.18;
   ctx.font = `900 ${titleFontSize}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
   ctx.fillStyle = isDark ? '#ffffff' : '#0f172a';
   const maxTitleLines = isWide ? 3 : isStory ? 4 : 3;
   const titleLines = wrapCanvasText(ctx, payload.title || '', textAreaW, maxTitleLines);
   let y = hasPhoto
-    ? (isWide ? pillY + pillH + 46 : heroH + (isStory ? 54 : 34))
-    : (isWide ? 156 : isStory ? 290 : 210);
+    ? (isWide ? pillY + pillH + 42 : heroH + (isStory ? 50 : 28))
+    : (isWide ? 150 : isStory ? 280 : 200);
 
   for (const line of titleLines) {
     ctx.fillText(line, pad, y);
@@ -325,20 +332,21 @@ export function renderSocialCardPng(canvas, payload = {}, formatKey = 'square', 
   }
 
   // Accent divider
-  y += isWide ? 6 : 10;
+  y += isWide ? 6 : 8;
   ctx.fillStyle = accent;
-  ctx.fillRect(pad, y, 96, 5);
-  y += isWide ? 30 : 38;
+  ctx.fillRect(pad, y, 88, 5);
+  y += isWide ? 28 : 34;
 
-  // 4. Engaging Summary + Key Bullets (strictly bounded above footer)
-  const bodyFontSize = isWide ? 20 : isStory ? 29 : (hasPhoto ? 24 : 28);
+  // 4. Smart Brevity Summary + Numbered Takeaways + Curiosity Hook Box
+  const bodyFontSize = isWide ? 19 : isStory ? 28 : (hasPhoto ? 23 : 27);
   const summaryText = String(payload.summary || '').replace(/\s+/g, ' ').trim();
-  const bullets = Array.isArray(payload.bullets) ? payload.bullets.filter(Boolean).slice(0, isStory ? 3 : isWide ? 1 : 2) : [];
-  const bottomLimit = height - footerH - (isWide ? 54 : 68);
+  const bullets = Array.isArray(payload.bullets) ? payload.bullets.filter(Boolean).slice(0, isStory ? 3 : isWide ? 0 : 2) : [];
+  const whyText = String(payload.whyItMatters || '').trim();
+  const bottomLimit = height - footerH - (isWide ? 42 : 52);
 
   if (summaryText) {
     ctx.font = `500 ${bodyFontSize}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
-    ctx.fillStyle = isDark ? '#cbd5e1' : '#334155';
+    ctx.fillStyle = isDark ? '#dbe4f0' : '#1e293b';
     const maxSLines = isWide ? 3 : isStory ? 4 : (hasPhoto ? 3 : 4);
     const sLines = wrapCanvasText(ctx, summaryText, textAreaW, maxSLines);
     for (const sl of sLines) {
@@ -346,44 +354,65 @@ export function renderSocialCardPng(canvas, payload = {}, formatKey = 'square', 
       ctx.fillText(sl, pad, y);
       y += bodyFontSize * 1.38;
     }
-    y += isWide ? 10 : 18;
+    y += isWide ? 12 : 18;
   }
 
-  if (bullets.length > 0 && !isWide && y < bottomLimit - 24) {
-    const bFont = isStory ? 25 : 21;
-    ctx.font = `600 ${bFont}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
-    ctx.fillStyle = isDark ? '#94a3b8' : '#475569';
-    for (const b of bullets) {
-      const bLines = wrapCanvasText(ctx, `▸ ${b}`, textAreaW, 2);
+  // Numbered 01 / 02 / 03 points for effortless mobile reading
+  if (bullets.length > 0 && !isWide && y < bottomLimit - 36) {
+    const bFont = isStory ? 24 : 20;
+    for (let i = 0; i < bullets.length; i++) {
+      if (y > bottomLimit - 24) break;
+      const numLabel = `0${i + 1}`;
+      ctx.font = `900 ${bFont}px "JetBrains Mono", Inter, monospace`;
+      ctx.fillStyle = accent;
+      ctx.fillText(numLabel, pad, y);
+
+      ctx.font = `600 ${bFont}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
+      ctx.fillStyle = isDark ? '#cbd5e1' : '#334155';
+      const bLines = wrapCanvasText(ctx, bullets[i], textAreaW - 44, 2);
       for (const bl of bLines) {
-        if (y > bottomLimit) break;
-        ctx.fillText(bl, pad, y);
+        if (y > bottomLimit - 10) break;
+        ctx.fillText(bl, pad + 44, y);
         y += bFont * 1.34;
       }
-      y += 8;
+      y += 10;
     }
   }
 
-  // Source / location credit right above footer
-  const metaText = [payload.source, payload.province, payload.timeAgo].filter(Boolean).join('  ·  ');
-  if (metaText) {
-    ctx.font = `600 ${isWide ? 17 : 21}px Inter, system-ui, sans-serif`;
-    ctx.fillStyle = isDark ? '#8b9ab0' : '#64748b';
-    ctx.fillText(metaText, pad, height - footerH - 22);
+  // Curiosity Hook / "WHY IT MATTERS" callout bar (drives saves & follows!)
+  if (whyText && y < bottomLimit - 56) {
+    ctx.font = `600 ${isWide ? 17 : 20}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
+    const wLines = wrapCanvasText(ctx, whyText, textAreaW - 34, 2);
+    const boxH = wLines.length * (isWide ? 24 : 28) + 28;
+    const boxY = Math.min(y + 6, bottomLimit - boxH + 10);
+    ctx.fillStyle = isDark ? `${accent}22` : `${accent}14`;
+    ctx.beginPath();
+    ctx.roundRect(pad, boxY, textAreaW, boxH, 10);
+    ctx.fill();
+    ctx.fillStyle = accent;
+    ctx.fillRect(pad, boxY, 6, boxH);
+    ctx.fillStyle = isDark ? '#f1f5f9' : '#0f172a';
+    let wy = boxY + 26;
+    for (const wl of wLines) {
+      ctx.fillText(wl, pad + 20, wy);
+      wy += isWide ? 24 : 28;
+    }
   }
 
-  // 5. Clean bottom bar with official link + CTA
+  // Clean original footer — NO competitor names, NO "6h ago" timestamp!
   ctx.fillStyle = isDark ? 'rgba(255,255,255,0.07)' : 'rgba(15,23,42,0.06)';
   ctx.fillRect(0, height - footerH, width, footerH);
   ctx.fillStyle = isDark ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.12)';
   ctx.fillRect(0, height - footerH, width, 2);
 
-  const linkLabel = getSiteHost();
-  ctx.font = `700 ${isWide ? 18 : 21}px Inter, system-ui, sans-serif`;
+  const isNe = payload.lang === 'ne';
+  const ctaLeft = isNe ? 'दैनिक स्पष्ट समाचारका लागि फलो गर्नुहोस्' : 'Save & follow for clear daily briefs';
+  ctx.font = `700 ${isWide ? 17 : 20}px Inter, system-ui, "Noto Sans Devanagari", sans-serif`;
   ctx.fillStyle = isDark ? '#e2e8f0' : '#1e293b';
-  ctx.fillText('Read full story →', pad, height - footerH / 2 + 7);
+  ctx.fillText(ctaLeft, pad, height - footerH / 2 + 7);
 
-  ctx.font = `700 ${isWide ? 18 : 21}px "JetBrains Mono", Inter, monospace`;
+  const linkLabel = getSiteHost();
+  ctx.font = `700 ${isWide ? 17 : 20}px "JetBrains Mono", Inter, monospace`;
   ctx.fillStyle = isDark ? '#60a5fa' : '#003893';
   const hostW = ctx.measureText(linkLabel).width;
   ctx.fillText(linkLabel, width - pad - hostW, height - footerH / 2 + 7);
