@@ -264,7 +264,7 @@ export function buildOriginalStoryArticle(
   // Build clear, factual, non-redundant key takeaways from the actual report text
   // (No robotic filler like "Verified across X outlets" or "Institutions mentioned")
   const normKey = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().slice(0, 60);
-  const seenBullets = new Set([normKey(headline)]);
+  const seenBullets = new Set([normKey(anchor.title)]);
   const allSentences = [];
   for (const para of bodyParagraphs) {
     const parts = String(para.text || '').match(/[^.!?।]+[.!?।]+/g) || [para.text];
@@ -277,7 +277,7 @@ export function buildOriginalStoryArticle(
 
   const deck = allSentences[0]
     ? trimWords(allSentences[0], 210)
-    : (bodyParagraphs[0] ? trimWords(bodyParagraphs[0].text, 210) : headline);
+    : (bodyParagraphs[0] ? trimWords(bodyParagraphs[0].text, 210) : anchor.title);
   seenBullets.add(normKey(deck));
 
   const keyTakeaways = [];
