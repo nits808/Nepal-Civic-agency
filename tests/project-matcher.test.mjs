@@ -7,6 +7,7 @@ import {
   buildProjectCoverageMap,
 } from '../api/_lib/projectMatcher.js';
 import { createSearchHandler } from '../api/search.js';
+import { tokenizeTitle } from '../frontend/src/utils/clustering.js';
 
 function makeMockRes() {
   return {
@@ -196,5 +197,14 @@ describe('Project Matcher & Search Archive Suite', () => {
     assert.equal(tl.articles[0].id, 't1', 'oldest report must appear first');
     assert.equal(tl.articles[1].id, 't2', 'latest report must appear last');
     assert.equal(tl.spanDays, 12);
+  });
+
+  it('preserves Devanagari vowel marks (\\p{M}) and stems Nepali postpositions in tokenizeTitle', () => {
+    const tokens = tokenizeTitle('मधेसका नवनियुक्त मुख्यमन्त्री सरोजकुमार यादवले लिए शपथ');
+    assert.ok(tokens.includes('सरोजकुमार'), `expected सरोजकुमार in ${JSON.stringify(tokens)}`);
+    assert.ok(tokens.includes('यादव'), `expected यादव in ${JSON.stringify(tokens)}`);
+    const kcTokens = tokenizeTitle('डा. गोविन्द केसीको जीवनरक्षाको माग गर्दै चिकित्सकहरूको प्रदर्शन');
+    assert.ok(kcTokens.includes('गोविन्द'), `expected गोविन्द in ${JSON.stringify(kcTokens)}`);
+    assert.ok(kcTokens.includes('केसी'), `expected केसी in ${JSON.stringify(kcTokens)}`);
   });
 });

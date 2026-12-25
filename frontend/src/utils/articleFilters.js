@@ -3,7 +3,7 @@
 // Single source of truth for FrontPage, Studio, and Feed cards
 // ═══════════════════════════════════════════════════════════════
 
-export const INTL_WIRE_RE = /\b(reuters|associated press|ap news|al jazeera|bbc|cnn|tass|abc news|guardian|new york times|washington post|deutsche welle|\bdw\b|france 24|dailymaverick|daily maverick|greaterkashmir|greater kashmir|morungexpress|morung express|highlandpost|highland post|xinhua|bloomberg|afp|rte\.ie|npr|cnbc|politico|sky news)\b/i;
+export const INTL_WIRE_RE = /\b(reuters|associated press|ap news|al jazeera|bbc|cnn|tass|abc news|guardian|new york times|washington post|deutsche welle|\bdw\b|france 24|dailymaverick|daily maverick|greaterkashmir|greater kashmir|morungexpress|morung express|highlandpost|highland post|xinhua|bloomberg|afp|rte\.ie|npr|cnbc|politico|sky news|andaman sheekha|andaman she|sentinel assam|shillong times|nagaland post|eastern mirror|arunachal times|tribune india)\b/i;
 
 export const FOREIGN_TOPIC_RE = /\b(democratic senators|republican senators|u\.s\. senate|us senate|white house|pentagon|red cross|trump|biden|ukraine|gaza|houthi|macron|iranian president|england cricket|gavaskar)\b/i;
 

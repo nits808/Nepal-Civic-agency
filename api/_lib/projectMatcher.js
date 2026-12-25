@@ -28,7 +28,12 @@ function escapeRegExp(s) {
 }
 
 function makeBoundaryRegex(phrase) {
-  return new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(phrase)}(?![\\p{L}\\p{N}])`, 'iu');
+  const esc = String(phrase).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // For Devanagari stems, match at word start only so inflections ("यादव" -> "यादवले", "यादवको") match cleanly.
+  if (/[\u0900-\u097f]/.test(phrase)) {
+    return new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${esc}`, 'iu');
+  }
+  return new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${esc}(?![\\p{L}\\p{M}\\p{N}])`, 'iu');
 }
 
 function normalizeHeadlineKey(title) {
@@ -350,10 +355,12 @@ export async function fetchProjectCoverageFromDb(db, rawProjects) {
   };
 }
 
+const FOREIGN_SOURCE_RE = /\b(andaman sheekha|andaman she|sentinel assam|shillong times|nagaland post|eastern mirror|arunachal times|tribune india|greater kashmir|highland post|morung express|rte\.ie|npr|cnbc|politico|sky news|daily maverick|dailymaverick|tass)\b/i;
+
 /**
  * Fetches TRUE multi-day story development timelines from the full Turso archive.
- * Each topic supplies 2-3 distinctive keywords matched with AND inside titles
- * so every returned article genuinely belongs to that exact developing story.
+ * Uses 2-of-3 keyword pairs across a bounded 2026+ arc (both earliest & latest)
+ * so every timeline shows story START -> key developments -> LATEST update.
  */
 export async function fetchStoryTimelinesFromDb(db, rawTopics) {
   if (!Array.isArray(rawTopics) || rawTopics.length === 0) {
@@ -368,7 +375,7 @@ export async function fetchStoryTimelinesFromDb(db, rawTopics) {
         t.tokens
           .filter((w) => typeof w === 'string')
           .map((w) => w.trim())
-          .filter((w) => w.length >= 3)
+          .filter((w) => (/[\u0900-\u097f]/.test(w) ? w.length >= 2 : w.length >= 3))
       )].slice(0, 3),
     }))
     .filter((t) => t.id && t.tokens.length >= 2)
@@ -377,42 +384,65 @@ export async function fetchStoryTimelinesFromDb(db, rawTopics) {
   if (topics.length === 0) return { byTopic: {} };
 
   const queryTopic = async (topic) => {
-    const andClauses = topic.tokens.map(() => 'a.title LIKE ?').join(' AND ');
-    const args = topic.tokens.map((tok) => `%${tok}%`);
-    args.push(30);
-
-    const joinSql = `SELECT a.id, a.title, a.description, a.source, a.link, a.date, a.category, a.province, a.district, a.og_image,
-      t.title_ne AS _t_title_ne, t.description_ne AS _t_description_ne, t.source_hash AS _t_source_hash
-      FROM articles a
-      LEFT JOIN article_translations t ON a.id = t.article_id
-      WHERE (a.province IS NULL OR a.province != 'International')
-        AND (${andClauses})
-      ORDER BY a.date DESC
-      LIMIT ?`;
-    const plainSql = `SELECT a.id, a.title, a.description, a.source, a.link, a.date, a.category, a.province, a.district, a.og_image
-      FROM articles a
-      WHERE (a.province IS NULL OR a.province != 'International')
-        AND (${andClauses})
-      ORDER BY a.date DESC
-      LIMIT ?`;
-
-    let res;
-    try {
-      res = await db.execute({ sql: joinSql, args });
-    } catch (err) {
-      if (!isMissingTranslationsError(err)) throw err;
-      res = await db.execute({ sql: plainSql, args });
+    const toks = topic.tokens;
+    // Build 2-of-3 pair SQL so phrasing changes across weeks still match the exact same story topic.
+    const pairs = [];
+    if (toks.length >= 3) {
+      pairs.push([toks[0], toks[1]], [toks[0], toks[2]], [toks[1], toks[2]]);
+    } else {
+      pairs.push([toks[0], toks[1]]);
     }
+    const pairSql = pairs.map(() => '(a.title LIKE ? AND a.title LIKE ?)').join(' OR ');
+    const baseArgs = pairs.flatMap(([a, b]) => [`%${a}%`, `%${b}%`]);
+
+    const runDir = async (orderDir, limitNum) => {
+      const args = [...baseArgs, limitNum];
+      const joinSql = `SELECT a.id, a.title, a.description, a.source, a.link, a.date, a.category, a.province, a.district, a.og_image,
+        t.title_ne AS _t_title_ne, t.description_ne AS _t_description_ne, t.source_hash AS _t_source_hash
+        FROM articles a
+        LEFT JOIN article_translations t ON a.id = t.article_id
+        WHERE (a.province IS NULL OR a.province != 'International')
+          AND a.date >= '2026-06-01'
+          AND (${pairSql})
+        ORDER BY a.date ${orderDir}
+        LIMIT ?`;
+      const plainSql = `SELECT a.id, a.title, a.description, a.source, a.link, a.date, a.category, a.province, a.district, a.og_image
+        FROM articles a
+        WHERE (a.province IS NULL OR a.province != 'International')
+          AND a.date >= '2026-06-01'
+          AND (${pairSql})
+        ORDER BY a.date ${orderDir}
+        LIMIT ?`;
+      try {
+        return await db.execute({ sql: joinSql, args });
+      } catch (err) {
+        if (!isMissingTranslationsError(err)) throw err;
+        return await db.execute({ sql: plainSql, args });
+      }
+    };
+
+    const [earliestRes, latestRes] = await Promise.all([
+      runDir('ASC', 12),
+      runDir('DESC', 25),
+    ]);
 
     const now = Date.now();
-    const boundaryRes = topic.tokens.map((tok) => makeBoundaryRegex(tok));
+    const boundaryRes = toks.map((tok) => makeBoundaryRegex(tok));
+    const seenIds = new Set();
     const seenKeys = new Set();
     const matched = [];
 
-    for (const row of (res?.rows || [])) {
+    for (const row of [...(earliestRes?.rows || []), ...(latestRes?.rows || [])]) {
+      if (!row?.id || seenIds.has(row.id)) continue;
+      seenIds.add(row.id);
       const mapped = mapArticleRow(row, now);
       if (mapped.province === 'International') continue;
-      if (!boundaryRes.every((re) => re.test(mapped.title))) continue;
+      if (FOREIGN_SOURCE_RE.test(mapped.source || '') || FOREIGN_SOURCE_RE.test(mapped.title || '')) continue;
+
+      // Require at least 2 distinct topic tokens matching on word boundary in title
+      const hitCount = boundaryRes.reduce((sum, re) => sum + (re.test(mapped.title) ? 1 : 0), 0);
+      if (hitCount < 2) continue;
+
       const dedupKey = normalizeHeadlineKey(mapped.title) || mapped.id;
       if (seenKeys.has(dedupKey)) continue;
       seenKeys.add(dedupKey);
@@ -430,18 +460,21 @@ export async function fetchStoryTimelinesFromDb(db, rawTopics) {
         district: mapped.district,
         timeAgo: mapped.timeAgo,
       });
-      if (matched.length >= 12) break;
     }
 
-    // Sort chronologically oldest -> newest for true development timeline
+    // Sort chronologically oldest -> newest and keep balanced start + middle + latest (up to 20 items)
     matched.sort((x, y) => (new Date(x.date || 0).getTime() || 0) - (new Date(y.date || 0).getTime() || 0));
-    const earliestDate = matched[0]?.date || null;
-    const latestDate = matched[matched.length - 1]?.date || null;
+    const trimmed = matched.length > 20
+      ? [...matched.slice(0, 6), ...matched.slice(-14)]
+      : matched;
+
+    const earliestDate = trimmed[0]?.date || null;
+    const latestDate = trimmed[trimmed.length - 1]?.date || null;
     const spanMs = earliestDate && latestDate
       ? Math.max(0, new Date(latestDate).getTime() - new Date(earliestDate).getTime())
       : 0;
     return [topic.id, {
-      articles: matched,
+      articles: trimmed,
       earliestDate,
       latestDate,
       spanDays: Math.round(spanMs / 86_400_000),

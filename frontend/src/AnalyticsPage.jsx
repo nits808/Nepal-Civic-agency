@@ -96,7 +96,12 @@ function StoryClusterCard({ cluster, idx, archiveHistory }) {
     return leadLoc?.title || cluster.headline;
   }, [cluster.lead, cluster.headline, localizeArticle]);
 
-  const shownRaw = expanded ? timelineArticles : timelineArticles.slice(-4);
+  // When collapsed with >4 articles, show the TRUE First Report + gap + last 3 Latest Updates!
+  const shownRaw = expanded
+    ? timelineArticles
+    : timelineArticles.length > 4
+      ? [timelineArticles[0], ...timelineArticles.slice(-3)]
+      : timelineArticles;
   const shown = shownRaw.map((a) => localizeArticle(a));
   const hidden = timelineArticles.length - shown.length;
 
@@ -201,56 +206,59 @@ function StoryClusterCard({ cluster, idx, archiveHistory }) {
       </div>
 
       <div className="story-timeline">
-        {!expanded && timelineArticles.length > 4 && (
-          <div className="timeline-gap-indicator">
-            <span>
-              {isNe
-                ? `··· अघिल्ला ${formatNumber(hidden)} लेख लुकाइएका छन्`
-                : `··· ${hidden} earlier article${hidden !== 1 ? 's' : ''} hidden`}
-            </span>
-            <button type="button" className="story-expand-btn-inline" onClick={() => setExpanded(true)}>
-              {isNe ? 'सबै देखाउनुहोस्' : 'Show all'}
-            </button>
-          </div>
-        )}
         {shown.map((article, aIdx) => {
-          const isFirst = (expanded || timelineArticles.length <= 4) && aIdx === 0;
+          const isFirst = aIdx === 0 && timelineArticles.length > 1;
           const isLatest = aIdx === shown.length - 1;
           const timeStr = formatDate(article.date, effectiveLang, { month: 'short', year: true, includeTime: true });
+          const showGapAfterFirst = !expanded && timelineArticles.length > 4 && aIdx === 0;
 
           return (
-            <div key={article.id || aIdx} className={`timeline-node ${isLatest ? 'present' : 'past'}`}>
-              <div className="timeline-track">
-                <div className="timeline-dot" style={{ background: isLatest ? catColor : undefined }} />
-                {aIdx < shown.length - 1 && <div className="timeline-line" />}
-              </div>
+            <React.Fragment key={article.id || aIdx}>
+              <div className={`timeline-node ${isLatest ? 'present' : 'past'}`}>
+                <div className="timeline-track">
+                  <div className="timeline-dot" style={{ background: isLatest ? catColor : undefined }} />
+                  {aIdx < shown.length - 1 && <div className="timeline-line" />}
+                </div>
 
-              <div className="timeline-content">
-                <div className="timeline-meta">
-                  <span className="timeline-time">{timeStr}</span>
-                  <span className="timeline-source">{article.source}</span>
-                  {isLatest && (
-                    <span className="timeline-latest-pill" style={{ background: `${catColor}20`, color: catColor, border: `1px solid ${catColor}35` }}>
-                      {isNe ? 'पछिल्लो' : 'Latest'}
-                    </span>
-                  )}
-                  {isFirst && timelineArticles.length > 1 && (
-                    <span className="timeline-first-pill">{isNe ? 'पहिलो रिपोर्ट' : 'First report'}</span>
+                <div className="timeline-content">
+                  <div className="timeline-meta">
+                    <span className="timeline-time">{timeStr}</span>
+                    <span className="timeline-source">{article.source}</span>
+                    {isLatest && (
+                      <span className="timeline-latest-pill" style={{ background: `${catColor}20`, color: catColor, border: `1px solid ${catColor}35` }}>
+                        {isNe ? 'पछिल्लो' : 'Latest'}
+                      </span>
+                    )}
+                    {isFirst && timelineArticles.length > 1 && (
+                      <span className="timeline-first-pill">{isNe ? 'पहिलो रिपोर्ट' : 'First report'}</span>
+                    )}
+                  </div>
+                  <a
+                    href={article.link || '#'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={`timeline-title ${isLatest ? 'present' : ''}`}
+                  >
+                    {article.title}
+                  </a>
+                  {article.description && (
+                    <div className="timeline-desc">{article.description.slice(0, 140)}{article.description.length > 140 ? '…' : ''}</div>
                   )}
                 </div>
-                <a
-                  href={article.link || '#'}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={`timeline-title ${isLatest ? 'present' : ''}`}
-                >
-                  {article.title}
-                </a>
-                {article.description && (
-                  <div className="timeline-desc">{article.description.slice(0, 140)}{article.description.length > 140 ? '…' : ''}</div>
-                )}
               </div>
-            </div>
+              {showGapAfterFirst && (
+                <div className="timeline-gap-indicator">
+                  <span>
+                    {isNe
+                      ? `··· बीचका ${formatNumber(hidden)} अद्यावधिक लुकाइएका छन्`
+                      : `··· ${hidden} middle update${hidden !== 1 ? 's' : ''} hidden`}
+                  </span>
+                  <button type="button" className="story-expand-btn-inline" onClick={() => setExpanded(true)}>
+                    {isNe ? 'सबै देखाउनुहोस्' : 'Show all'}
+                  </button>
+                </div>
+              )}
+            </React.Fragment>
           );
         })}
       </div>
@@ -294,9 +302,11 @@ function StoriesTab({ articles }) {
 
   // Automatically backfill TRUE multi-day archive history for top Nepal story clusters
   useEffect(() => {
+    // Prioritize real multi-source Nepal clusters for the 15-slot full-archive timeline backfill
     const candidates = clusters
       .filter((c) => (c.topicKeywords || []).length >= 2)
-      .slice(0, 14);
+      .sort((a, b) => (b.articles.length - a.articles.length) || (b.score - a.score))
+      .slice(0, 15);
     if (candidates.length === 0) return undefined;
 
     const topics = candidates.map((c) => ({
@@ -381,6 +391,10 @@ function StoriesTab({ articles }) {
     }
     if (sortBy === 'depth') {
       list = [...list].sort((a, b) => {
+        const sa = archiveTimelines[a.id]?.spanDays || 0;
+        const sb = archiveTimelines[b.id]?.spanDays || 0;
+        if ((sb > 0) !== (sa > 0)) return sb - sa;
+        if (sb !== sa) return sb - sa;
         const da = Math.max(a.articles.length, archiveTimelines[a.id]?.totalMatched || 0);
         const db = Math.max(b.articles.length, archiveTimelines[b.id]?.totalMatched || 0);
         return db - da || b.latestDate - a.latestDate;

@@ -14,21 +14,43 @@ const STOP_WORDS = new Set([
   'than', 'then', 'not', 'amid', 'more', 'its', 'his', 'her', 'their', 'our',
   'govt', 'government', 'official', 'officials', 'million', 'billion', 'percent',
   'year', 'years', 'month', 'months', 'week', 'time', 'against', 'between',
-  'during', 'under', 'after', 'before', 'calls', 'urges', 'asks', 'plan', 'plans',
-  'र', 'वा', 'तर', 'मा', 'को', 'का', 'की', 'ले', 'बाट', 'द्वारा', 'हुन्',
+  'during', 'under', 'before', 'calls', 'urges', 'asks', 'plan', 'plans',
+  'seeks', 'seek', 'extended', 'extend', 'disrupts', 'catches', 'first', 'second',
+  'third', 'fourth', 'fifth', 'sixth', 'ninth', 'again', 'back', 'four', 'five',
+  'days', 'day', 'within', 'hours', 'take', 'takes', 'taken', 'sworn', 'being',
+  'show', 'shows', 'gets', 'make', 'makes', 'made', 'set', 'sets', 'held',
+  'र', 'वा', 'तर', 'मा', 'को', 'का', 'की', 'ले', 'बाट', 'द्वारा', 'हुन्', 'लिए',
   'छ', 'छन्', 'थियो', 'भने', 'तथा', 'पनि', 'गर्न', 'गरेको', 'गर्ने', 'भएको', 'हुने', 'रहेको', 'भन्दा',
-  'सरकार', 'लागि', 'अनुसार', 'गरिने', 'भए', 'नेपाल', 'भएका', 'गरे', 'हुनेछ',
+  'सरकार', 'लागि', 'अनुसार', 'गरिने', 'भए', 'नेपाल', 'भएका', 'गरे', 'हुनेछ', 'गर्दै', 'माग', 'दिनभित्र',
+  'पद', 'पूरा', 'सुरु', 'बन्द', 'नयाँ', 'लामो', 'अर्ब', 'करोड', 'लाख', 'आज', 'हिजो', 'भोलि',
 ]);
 
-const URGENT_RE = /(earthquake|flood|landslide|killed|death|dead|fire|blast|explosion|avalanche|emergency|collapse|crash|भूकम्प|बाढी|पहिरो|मृत्यु)/iu;
+// Strip common Nepali postpositional suffixes so root keywords match across inflections
+// (e.g., "यादवले" -> "यादव", "केसीको" -> "केसी", "चिकित्सकहरूको" -> "चिकित्सक").
+const NE_SUFFIX_RE = /(?:हरूको|हरूलाई|हरूले|हरुका|हरूको|हरू|हरु|बाट|द्वारा|सँग|संग|भित्र|को|का|की|ले|मा|लाई)$/;
+
+export function stemKeyword(word) {
+  const w = String(word || '').trim();
+  if (!/[\u0900-\u097f]/.test(w)) return w;
+  const stripped = w.replace(NE_SUFFIX_RE, '');
+  return stripped.length >= 2 ? stripped : w;
+}
 
 export function tokenizeTitle(text) {
   if (!text) return [];
   return String(text)
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s*[-–|]\s*[^-–|]{2,40}$/, '')
+    .replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ')
     .split(/\s+/)
-    .filter((w) => w.length > 2 && !STOP_WORDS.has(w));
+    .map((w) => stemKeyword(w))
+    .filter((w) => {
+      if (!w || STOP_WORDS.has(w)) return false;
+      // Ignore pure numbers/digits
+      if (/^[\d०-९]+$/.test(w)) return false;
+      // Devanagari root words can be 2+ chars (e.g., केसी, रास्वपा); Latin 3+
+      return /[\u0900-\u097f]/.test(w) ? w.length >= 2 : w.length > 2;
+    });
 }
 
 export function jaccard(setA, setB) {
@@ -104,7 +126,7 @@ export function clusterArticles(articles, { threshold = 0.32, maxItems = 400 } =
     }
     const topTokens = Object.entries(freq)
       .filter(([, c]) => c >= Math.min(2, group.length))
-      .sort((a, b) => b[1] - a[1])
+      .sort((a, b) => (b[1] - a[1]) || (b[0].length - a[0].length))
       .slice(0, 5)
       .map(([w]) => w);
 
@@ -141,6 +163,7 @@ export function clusterArticles(articles, { threshold = 0.32, maxItems = 400 } =
       ? topTokens.slice(0, 4)
       : [...group[0].tokenSet].slice(0, 4);
 
+    const URGENT_RE = /(earthquake|flood|landslide|killed|death|dead|fire|blast|explosion|avalanche|emergency|collapse|crash|भूकम्प|बाढी|पहिरो|मृत्यु)/iu;
     const recencyBonus = ageHours < 3 ? 4 : ageHours < 12 ? 3 : ageHours < 24 ? 2 : ageHours < 72 ? 1 : 0;
     const urgencyBonus = URGENT_RE.test(headline) ? 2 : 0;
     const verifiedBonus = rawArticles.some((a) => a.feedType === 'govt' || a.feedType === 'tv') ? 1 : 0;
