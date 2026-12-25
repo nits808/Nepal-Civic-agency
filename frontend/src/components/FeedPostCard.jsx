@@ -6,32 +6,7 @@ import { useLanguage } from '../context/LanguageContext.jsx';
 import { localizeCategory, localizeSourceInitials } from '../i18n/translator.js';
 import { canLookupOgImage, getCachedOgImage, fetchOriginalArticleImage } from '../utils/ogImageClient.js';
 import { fetchAiStorySummary } from '../utils/aiSummaryClient.js';
-
-const NAMED_ENTITIES = {
-  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'",
-  rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“',
-  ndash: '–', mdash: '—', hellip: '…', nbsp: ' ',
-};
-
-function decodeEntities(str) {
-  let out = String(str || '').replace(/&(#x?[0-9a-fA-F]+|[a-zA-Z]+);/g, (m, code) => {
-    if (code.startsWith('#x') || code.startsWith('#X')) {
-      const cp = parseInt(code.slice(2), 16);
-      return Number.isFinite(cp) ? String.fromCodePoint(cp) : m;
-    }
-    if (code.startsWith('#')) {
-      const cp = parseInt(code.slice(1), 10);
-      return Number.isFinite(cp) ? String.fromCodePoint(cp) : m;
-    }
-    return NAMED_ENTITIES[code.toLowerCase()] ?? m;
-  });
-  // Repair orphaned numeric entities where '&' was stripped (e.g. "year #39;s")
-  out = out.replace(/(?<!&)#(39|34|38|60|62|160|8211|8212|8216|8217|8220|8221|8230);/g, (m, num) => {
-    const cp = parseInt(num, 10);
-    return Number.isFinite(cp) ? String.fromCodePoint(cp) : m;
-  });
-  return out;
-}
+import { decodeEntities } from '../utils/articleFilters.js';
 
 function cleanPreviewText(raw) {
   const clean = decodeEntities(raw).replace(/\s+/g, ' ').trim();

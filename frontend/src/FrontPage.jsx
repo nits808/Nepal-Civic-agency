@@ -6,6 +6,7 @@ import { useModal } from './ModalContext.jsx';
 import FeedPostCard from './components/FeedPostCard.jsx';
 import { useLanguage, LanguageToggle } from './context/LanguageContext.jsx';
 import { localizeCategory, localizeProvince } from './i18n/translator.js';
+import { isInternationalArticle } from './utils/articleFilters.js';
 
 const LIKES_KEY = 'ncig_feed_likes_v1';
 const SAVES_KEY = 'ncig_feed_bookmarks_v1';
@@ -63,19 +64,6 @@ function FeedSkeleton() {
       <div className="skel" style={{ width: '100%', aspectRatio: '16 / 9', borderRadius: 0 }} />
     </div>
   );
-}
-
-const INTL_WIRE_RE = /\b(reuters|associated press|ap news|al jazeera|bbc|cnn|tass|abc news|guardian|new york times|washington post|deutsche welle|\bdw\b|france 24|dailymaverick|daily maverick|greaterkashmir|greater kashmir|morungexpress|morung express|highlandpost|highland post|xinhua|bloomberg|afp)\b/i;
-const NEPAL_MENTION_RE = /\b(nepal|nepali|nepalese|kathmandu|pokhara|lalitpur|bhaktapur|biratnagar|birgunj|butwal|dharan|bharatpur|hetauda|nepalgunj|dhangadhi|janakpur|koshi|madhesh|bagmati|gandaki|lumbini|karnali|sudurpashchim|everest|sagarmatha|melamchi|ciaa|nrb|nepse|oli|deuba|prachanda|balen)\b|नेपाल|काठमाडौँ|पोखरा|ललितपुर|भक्तपुर|कोशी|मधेश|बागमती|गण्डकी|लुम्बिनी|कर्णाली|सुदूरपश्चिम/i;
-
-function isInternationalArticle(a) {
-  if (!a) return false;
-  const hay = `${a.title || ''} ${a.description || ''}`;
-  if (NEPAL_MENTION_RE.test(hay)) return false;
-  if (a.category === 'international' || a.province === 'International' || a.district === 'International') return true;
-  if (a.feedType === 'intl' || a.feed_type === 'intl') return true;
-  if (INTL_WIRE_RE.test(a.source || '')) return true;
-  return false;
 }
 
 export default function FrontPage({ articles = [], loading, setPage, backendOnline }) {

@@ -12,22 +12,10 @@ import {
 } from './utils/newsroomEngine.js';
 import { buildOriginalStoryArticle } from './utils/storySynthesisEngine.js';
 import { buildDeepLink, buildChannelDigestText } from './utils/socialPostEngine.js';
+import { isInternationalArticle } from './utils/articleFilters.js';
 
 const CUSTOM_CASES_KEY = 'ncig_custom_cases_v1';
 const VALID_TABS = ['studio', 'sources', 'cases', 'briefing'];
-
-const INTL_WIRE_RE = /\b(reuters|associated press|ap news|al jazeera|bbc|cnn|tass|abc news|guardian|new york times|washington post|deutsche welle|\bdw\b|france 24|dailymaverick|daily maverick|greaterkashmir|greater kashmir|morungexpress|morung express|highlandpost|highland post|xinhua|bloomberg|afp)\b/i;
-const NEPAL_MENTION_RE = /\b(nepal|nepali|nepalese|kathmandu|pokhara|lalitpur|bhaktapur|biratnagar|birgunj|butwal|dharan|bharatpur|hetauda|nepalgunj|dhangadhi|janakpur|koshi|madhesh|bagmati|gandaki|lumbini|karnali|sudurpashchim|everest|sagarmatha|melamchi|ciaa|nrb|nepse|oli|deuba|prachanda|balen)\b|नेपाल|काठमाडौँ|पोखरा|ललितपुर|भक्तपुर|कोशी|मधेश|बागमती|गण्डकी|लुम्बिनी|कर्णाली|सुदूरपश्चिम/i;
-
-function isInternationalArticle(a) {
-  if (!a) return false;
-  const hay = `${a.title || ''} ${a.description || ''}`;
-  if (NEPAL_MENTION_RE.test(hay)) return false;
-  if (a.category === 'international' || a.province === 'International' || a.district === 'International') return true;
-  if (a.feedType === 'intl' || a.feed_type === 'intl') return true;
-  if (INTL_WIRE_RE.test(a.source || '')) return true;
-  return false;
-}
 
 function readEditorHashParams() {
   if (typeof window === 'undefined') return new URLSearchParams();

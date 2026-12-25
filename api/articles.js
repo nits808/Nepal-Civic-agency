@@ -1,49 +1,5 @@
 import { getTursoClient } from './_lib/turso.js';
-import { computeSourceHash } from './_lib/translator.js';
-
-function isMissingTranslationsError(err) {
-  const msg = String(err?.message || '').toLowerCase();
-  return msg.includes('article_translations') || msg.includes('no such table');
-}
-
-function mapArticleRow(a, now) {
-  const { _t_title_ne, _t_description_ne, _t_source_hash, ...rest } = a;
-  const expectedHash = computeSourceHash(a.title, a.description);
-  const validTranslation = Boolean(
-    _t_title_ne &&
-    (!_t_source_hash || _t_source_hash === expectedHash)
-  );
-
-  const mins = Math.floor((now - new Date(a.date).getTime()) / 60000);
-  let timeAgo = 'recently';
-  if (!isNaN(mins) && mins >= 0) {
-    if (mins < 1) timeAgo = 'just now';
-    else if (mins < 60) timeAgo = `${mins}m ago`;
-    else if (mins < 1440) timeAgo = `${Math.floor(mins / 60)}h ago`;
-    else timeAgo = `${Math.floor(mins / 1440)}d ago`;
-  }
-
-  let cleanDesc = (a.description || '')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .trim();
-  if (!cleanDesc || cleanDesc === a.source || cleanDesc.includes('news.google.com') || cleanDesc.length < 15) {
-    cleanDesc = `${(a.title || '').split(' - ')[0].trim()} — Read full coverage on ${a.source || 'News'}.`;
-  }
-
-  return {
-    ...rest,
-    description: cleanDesc,
-    title_ne: validTranslation ? _t_title_ne : null,
-    description_ne: validTranslation ? (_t_description_ne || null) : null,
-    timeAgo,
-    imageUrl: a.og_image || a.image_url || `/images/${a.category || 'politics'}-fallback.svg`,
-    hasRealImage: !!(a.og_image || a.image_url),
-  };
-}
+import { mapArticleRow, isMissingTranslationsError } from './_lib/articleMapper.js';
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -110,7 +66,8 @@ export default async function handler(req, res) {
         missing_ids
       });
     } catch (err) {
-      return res.status(500).json({ ok: false, error: err.message });
+      console.error('Articles POST lookup error:', err);
+      return res.status(500).json({ ok: false, error: 'Failed to look up articles' });
     }
   }
 
@@ -191,6 +148,7 @@ export default async function handler(req, res) {
       timestamp: new Date().toISOString()
     });
   } catch (err) {
-    return res.status(500).json({ error: err.message });
+    console.error('Articles GET error:', err);
+    return res.status(500).json({ error: 'Failed to load articles' });
   }
 }
