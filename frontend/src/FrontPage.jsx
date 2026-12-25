@@ -258,23 +258,14 @@ export default function FrontPage({ articles = [], loading, setPage, backendOnli
 
         <section className="fb-center-stream" aria-label={t('frontSub')}>
           <div
+            className="fb-region-tabs"
             role="tablist"
             aria-label={isNe ? 'समाचार क्षेत्र छान्नुहोस्' : 'News sections'}
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-              gap: 8,
-              marginBottom: 12,
-              padding: 6,
-              borderRadius: 14,
-              background: 'var(--bg-surface)',
-              border: '1px solid var(--border)',
-            }}
           >
             {[
-              { id: 'all', label: isNe ? 'सबै समाचार' : 'All News', icon: '✨', count: regionCounts.all },
-              { id: 'nepal', label: isNe ? 'नेपाल' : 'Nepal', icon: '🇳🇵', count: regionCounts.nepal },
-              { id: 'international', label: isNe ? 'अन्तर्राष्ट्रिय' : 'International', icon: '🌍', count: regionCounts.international },
+              { id: 'all', labelFull: isNe ? 'सबै समाचार' : 'All News', labelShort: isNe ? 'सबै' : 'All', count: regionCounts.all },
+              { id: 'nepal', labelFull: isNe ? 'नेपाल' : 'Nepal', labelShort: isNe ? 'नेपाल' : 'Nepal', count: regionCounts.nepal },
+              { id: 'international', labelFull: isNe ? 'अन्तर्राष्ट्रिय' : 'International', labelShort: isNe ? 'विश्व' : 'World', count: regionCounts.international },
             ].map((tab) => {
               const active = regionTab === tab.id;
               return (
@@ -283,40 +274,15 @@ export default function FrontPage({ articles = [], loading, setPage, backendOnli
                   type="button"
                   role="tab"
                   aria-selected={active}
+                  className={`fb-region-tab ${active ? 'active' : ''}`}
                   onClick={() => {
                     setRegionTab(tab.id);
                     if (tab.id === 'international') setProvince('all');
                   }}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 6,
-                    padding: '9px 10px',
-                    borderRadius: 10,
-                    border: 'none',
-                    cursor: 'pointer',
-                    fontFamily: 'inherit',
-                    fontWeight: 700,
-                    fontSize: '0.86rem',
-                    whiteSpace: 'nowrap',
-                    background: active ? '#1a6aff' : 'transparent',
-                    color: active ? '#ffffff' : 'var(--text-2)',
-                    transition: 'background 0.15s ease, color 0.15s ease',
-                  }}
                 >
-                  <span aria-hidden="true">{tab.icon}</span>
-                  <span>{tab.label}</span>
-                  <span
-                    style={{
-                      fontSize: '0.72rem',
-                      fontWeight: 700,
-                      padding: '1px 6px',
-                      borderRadius: 999,
-                      background: active ? 'rgba(255,255,255,0.22)' : 'var(--bg-3, rgba(127,127,127,0.14))',
-                      color: active ? '#ffffff' : 'var(--text-3)',
-                    }}
-                  >
+                  <span className="fb-lbl-full">{tab.labelFull}</span>
+                  <span className="fb-lbl-short">{tab.labelShort}</span>
+                  <span className="fb-region-count tabular-nums">
                     {loading ? '…' : formatNumber(tab.count)}
                   </span>
                 </button>
