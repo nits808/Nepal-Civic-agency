@@ -247,7 +247,7 @@ export default function App() {
       case 'dashboard': return <DashboardPage articles={articles} archiveStats={archiveStats} loading={loading} lastUpdated={lastUpdated} refetch={refetch} progress={progress} totalFeeds={totalFeeds} />;
       case 'map':       return <MapPage articles={articles} />;
       case 'projects':  return <ProjectsPage articles={articles} />;
-      case 'analytics': return <AnalyticsPage articles={articles} feedStatus={feedStatus} />;
+      case 'analytics': return <AnalyticsPage articles={articles} feedStatus={feedStatus} archiveStats={archiveStats} />;
       case 'sentiment': return <SentimentPage articles={articles} />;
       case 'explorer':  return <ExplorerPage articles={articles} />;
       case 'chat':      return <ChatPage articles={articles} />;

@@ -12,8 +12,12 @@ const STOP_WORDS = new Set([
   'news', 'update', 'latest', 'today', 'daily', 'weekly', 'monday', 'tuesday',
   'wednesday', 'thursday', 'friday', 'saturday', 'sunday', 'about', 'into',
   'than', 'then', 'not', 'amid', 'more', 'its', 'his', 'her', 'their', 'our',
+  'govt', 'government', 'official', 'officials', 'million', 'billion', 'percent',
+  'year', 'years', 'month', 'months', 'week', 'time', 'against', 'between',
+  'during', 'under', 'after', 'before', 'calls', 'urges', 'asks', 'plan', 'plans',
   'र', 'वा', 'तर', 'मा', 'को', 'का', 'की', 'ले', 'बाट', 'द्वारा', 'हुन्',
   'छ', 'छन्', 'थियो', 'भने', 'तथा', 'पनि', 'गर्न', 'गरेको', 'गर्ने', 'भएको', 'हुने', 'रहेको', 'भन्दा',
+  'सरकार', 'लागि', 'अनुसार', 'गरिने', 'भए', 'नेपाल', 'भएका', 'गरे', 'हुनेछ',
 ]);
 
 const URGENT_RE = /(earthquake|flood|landslide|killed|death|dead|fire|blast|explosion|avalanche|emergency|collapse|crash|भूकम्प|बाढी|पहिरो|मृत्यु)/iu;
@@ -71,7 +75,11 @@ export function clusterArticles(articles, { threshold = 0.32, maxItems = 400 } =
           indexed[i].article.category !== indexed[j].article.category) {
         continue;
       }
-      if (jaccard(indexed[i].tokenSet, indexed[j].tokenSet) >= threshold) {
+      let sharedCount = 0;
+      for (const tok of indexed[i].tokenSet) {
+        if (indexed[j].tokenSet.has(tok)) sharedCount += 1;
+      }
+      if (sharedCount >= 2 && jaccard(indexed[i].tokenSet, indexed[j].tokenSet) >= threshold) {
         visited[j] = 1;
         group.push(indexed[j]);
       }

@@ -287,7 +287,7 @@ export function buildLocalProjectCoverage(projects = [], articles = []) {
 
   const extractPct = (t, d) => {
     const progCtx = /(?:progress|complete|completed|completion|physical|achieved|reached|reaches|stands at|nearly|प्रगति|सम्पन्न|पूरा|निर्माण)/i;
-    const rejCtx = /(?<![\p{L}\p{N}])(?:tax|inflation|interest|rate|tariff|discount|equity|stake|share|royalty|subsidy|gdp|कर|ब्याज|सेयर|रोयल्टी)(?![\p{L}\p{N}])/iu;
+    const rejCtx = /(?<![\p{L}\p{N}])(?:tax|inflation|interest|rate|tariff|discount|equity|stake|share|royalty|subsidy|gdp|payment|payments|usage|users|riders|drivers|कर|ब्याज|सेयर|रोयल्टी|भुक्तानी)(?![\p{L}\p{N}])/iu;
     for (const raw of [t, d]) {
       if (!raw) continue;
       const txt = toAscii(raw);
@@ -526,7 +526,7 @@ export const SEED_PROJECTS = [
     id: 1, name: 'Upper Tamakoshi Hydropower', sector: 'Hydro Energy', priority: 'National Pride', stage: 'operating', readinessStage: 4,
     capacity: '456 MW', budget: 'USD 1.6B', spent: 100, status: 'operating', province: 'Bagmati', district: 'Dolakha', startYear: 2011, endYear: 2021, agency: 'NTDC',
     description: 'Nepal\'s largest domestic hydropower plant, contributing significantly to electricity supply.',
-    matchPhrases: ['Upper Tamakoshi', 'Tamakoshi Hydropower', 'माथिल्लो तामाकोशी'],
+    matchPhrases: ['Upper Tamakoshi', 'Tamakoshi Hydropower', 'माथिल्लो तामाकोशी', 'माथिल्लो तामाकोसी'],
     excludeTerms: ['Tamakoshi V', 'Tamakoshi-V', 'तामाकोशी पाँच'],
     timeline: [
       { date: '2026-04', text: 'Resumed full generation after extensive repairs following late 2024 flood damage.' },
@@ -604,7 +604,7 @@ export const SEED_PROJECTS = [
     id: 43, name: 'Upper Karnali Hydropower', sector: 'Hydro Energy', priority: 'Strategic', stage: 'stalled', readinessStage: 2,
     capacity: '900 MW', budget: 'USD 1.5B', spent: 10, status: 'stalled', province: 'Karnali', district: 'Surkhet/Dailekh', startYear: 2014, endYear: 2034, agency: 'GMR',
     description: 'Export-oriented hydropower project awaiting final financial closure and cross-border Power Purchase Agreements.',
-    matchPhrases: ['Upper Karnali', 'माथिल्लो कर्णाली'],
+    matchPhrases: ['Upper Karnali', 'माथिल्लो कर्णाली', 'माथिल्लो कर्णाली जलविद्युत'],
     timeline: [
       { date: '2026-05', text: 'Financial closure and cross-border PPA negotiations continue with prolonged delays.' },
     ],
@@ -642,8 +642,8 @@ export const SEED_PROJECTS = [
     id: 6, name: 'Kathmandu-Terai Fast Track', sector: 'Roads', priority: 'National Pride', stage: 'active', readinessStage: 3,
     capacity: '72.5 km', budget: 'USD 1.1B', spent: 45, status: 'construction', province: 'Bagmati', district: 'Lalitpur/Makwanpur', startYear: 2017, endYear: 2027, agency: 'Nepal Army',
     description: 'Expressway managed by Nepali Army. Deadline extended to mid-April 2027.',
-    matchPhrases: ['Kathmandu-Terai Fast Track', 'Fast Track expressway', 'Terai Fast Track', 'फास्ट ट्र्याक', 'द्रुतमार्ग'],
-    excludeTerms: ['Santa', 'Christmas'],
+    matchPhrases: ['Kathmandu-Terai Fast Track', 'Fast Track expressway', 'Terai Fast Track', 'काठमाडौँ-तराई फास्ट ट्र्याक', 'काठमाडौँ-तराई द्रुतमार्ग', 'तराई द्रुतमार्ग', 'नेपाली सेना द्रुतमार्ग'],
+    excludeTerms: ['Santa', 'Christmas', 'नेम्वाङ', 'बालेन्द्र एक्सप्रेस'],
     timeline: [
       { date: '2026-04', text: 'Physical progress reached 45%. Over 54% work remaining.' },
       { date: '2026-03', text: 'Breakthrough achieved on Lendanda and Dhedre major tunnels.' },
@@ -781,7 +781,7 @@ export const SEED_PROJECTS = [
     capacity: '1M passengers', budget: 'USD 305M', spent: 100, status: 'operating', province: 'Gandaki', district: 'Kaski', startYear: 2016, endYear: 2023, agency: 'CAAN',
     description: 'Operational regional international airport.',
     matchPhrases: ['Pokhara International Airport', 'Pokhara Regional International Airport', 'Pokhara Airport', 'पोखरा अन्तर्राष्ट्रिय विमानस्थल'],
-    excludeTerms: ['Street Festival', 'New Year'],
+    excludeTerms: ['Street Festival', 'New Year', 'gold', 'arrested', 'smuggling', 'seized'],
     timeline: [
       { date: '2026-01', text: 'Operating and serving domestic and international flights.' },
     ],
@@ -804,7 +804,7 @@ export const SEED_PROJECTS = [
     id: 14, name: 'Bheri Babai Diversion', sector: 'Irrigation', priority: 'National Pride', stage: 'active', readinessStage: 3,
     capacity: '40 cumecs', budget: 'USD 130M', spent: 69, status: 'construction', province: 'Karnali', district: 'Surkhet/Dang', startYear: 2015, endYear: 2027, agency: 'DoI',
     description: 'Inter-basin water transfer project. Experiencing significant delays.',
-    matchPhrases: ['Bheri Babai', 'Bheri-Babai', 'भेरी बबई', 'भेरी-बबई'],
+    matchPhrases: ['Bheri Babai', 'Bheri-Babai', 'भेरी बबई', 'भेरी-बबई', 'भेरी बबइ'],
     excludeTerms: ['missing', 'drowned', 'body found'],
     timeline: [
       { date: '2026-04', text: 'Physical progress at 69%. Contractor requesting fourth deadline extension.' },
@@ -836,7 +836,7 @@ export const SEED_PROJECTS = [
     id: 31, name: 'Rani Jamara Kulariya', sector: 'Irrigation', priority: 'National Pride', stage: 'active', readinessStage: 3,
     capacity: '38,300 ha', budget: 'USD 180M', spent: 72, status: 'construction', province: 'Sudurpashchim', district: 'Kailali', startYear: 2011, endYear: 2027, agency: 'DoI',
     description: 'Modernization of farmer-managed irrigation systems.',
-    matchPhrases: ['Rani Jamara', 'Rani-Jamara', 'Kulariya', 'रानी जमरा', 'कुलरिया'],
+    matchPhrases: ['Rani Jamara', 'Rani-Jamara', 'Kulariya', 'रानी जमरा', 'कुलरिया', 'रानीजमरा'],
     excludeTerms: ['Iranian', 'Macron'],
     timeline: [
       { date: '2026-02', text: 'Phase 3 underway to expand services to Bhajani, Joshipur, and Ghodaghodi.' },
@@ -887,7 +887,7 @@ export const SEED_PROJECTS = [
     id: 21, name: '100-Day Plan: Anti-Corruption and Assets Probe', sector: 'Governance', priority: 'Standard', stage: 'active', readinessStage: 2,
     capacity: 'National Audit', budget: 'N/A', spent: 5, status: 'ongoing', province: 'National', district: 'National', startYear: 2026, endYear: 2026, agency: 'CIAA/Gov',
     description: 'Form empowered asset investigation committee and enforce zero-tolerance policy against corruption.',
-    matchPhrases: ['asset investigation committee', 'assets probe', 'सम्पत्ति छानबिन'],
+    matchPhrases: ['asset investigation committee', 'assets probe', 'सम्पत्ति छानबिन समिति'],
     timeline: [
       { date: '2026-04', text: 'Asset investigation committee framework in progress.' },
     ],

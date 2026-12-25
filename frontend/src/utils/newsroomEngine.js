@@ -207,10 +207,10 @@ export function generateNewsroomArticle(articles = [], { edition = 'all', window
     });
     if (recent.length >= 6) {
       scoped = recent;
-    } else if (scoped.length > 0 && recent.length > 0 && recent.length < 6) {
+    } else if (scoped.length > 0 && recent.length < 6) {
       windowNote = isNe
-        ? `पछिल्लो ${toDevanagariDigits(windowHours)} घण्टामा कम सामग्री भएकाले उपलब्ध सबै ${toDevanagariDigits(scoped.length)} रिपोर्ट समेटिएको छ।`
-        : `Expanded to all ${scoped.length} loaded reports for broader coverage beyond the last ${windowHours}h.`;
+        ? `पछिल्लो ${toDevanagariDigits(windowHours)} घण्टामा कम सामग्री (${toDevanagariDigits(recent.length)}) भएकाले उपलब्ध सबै ${toDevanagariDigits(scoped.length)} रिपोर्ट समेटिएको छ।`
+        : `Expanded to all ${scoped.length} loaded reports (only ${recent.length} in the last ${windowHours}h).`;
     }
   }
 

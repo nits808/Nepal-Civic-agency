@@ -9,6 +9,7 @@ import { useEditorAuth } from '../context/EditorAuthContext.jsx';
 import { useLanguage, LanguageToggle } from '../context/LanguageContext.jsx';
 import { localizeCategory } from '../i18n/translator.js';
 import { canLookupOgImage, getCachedOgImage, fetchOriginalArticleImage } from '../utils/ogImageClient.js';
+import { fetchAiStorySummary } from '../utils/aiSummaryClient.js';
 
 function safeExternalUrl(url) {
   if (!url || typeof url !== 'string') return null;
@@ -58,6 +59,8 @@ export default function NewsroomArticleView({ articles = [] }) {
   const [copyStatus, setCopyStatus] = useState('');
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [leadImgSrc, setLeadImgSrc] = useState('');
+  const [aiBrief, setAiBrief] = useState(null);
+  const [aiLoading, setAiLoading] = useState(false);
 
   const localizedArticles = useMemo(
     () => localizeArticles(articles),
@@ -80,6 +83,45 @@ export default function NewsroomArticleView({ articles = [] }) {
   );
 
   const fallbackLeadImg = FALLBACK_IMAGES[brief.leadStory?.category] || '/images/default-fallback.svg';
+
+  // Upgrade the Lead Story with genuine AI editorial synthesis (cached 12h per edition/lead)
+  useEffect(() => {
+    const lead = brief.leadStory;
+    if (!lead || !lead.id || brief.empty) {
+      setAiBrief(null);
+      setAiLoading(false);
+      return undefined;
+    }
+    const relatedPool = [
+      lead,
+      ...brief.takeaways.slice(0, 3),
+    ].map((item) => ({
+      title: item.headline || item.text || '',
+      description: item.summary || (item.paragraphs || []).map((p) => p.text).join(' '),
+      source: item.source || 'News Outlet',
+      url: item.url || '',
+    }));
+
+    let active = true;
+    setAiBrief(null);
+    setAiLoading(true);
+    fetchAiStorySummary({
+      cacheId: `nr-lead:${edition}:${lead.id}`,
+      title: lead.headline,
+      url: lead.url,
+      articles: relatedPool,
+      lang: effectiveLang,
+    })
+      .then((res) => {
+        if (!active) return;
+        if (res) setAiBrief(res);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setAiLoading(false);
+      });
+    return () => { active = false; };
+  }, [brief.empty, brief.leadStory?.id, brief.leadStory?.headline, edition, effectiveLang]);
 
   useEffect(() => {
     const safe = safeExternalUrl(brief.leadStory?.imageUrl);
@@ -287,15 +329,36 @@ export default function NewsroomArticleView({ articles = [] }) {
                     <div className="nr-consensus-strip">
                       <span className="nr-consensus-dot" />
                       <span>{brief.leadStory.consensusText}</span>
+                      {aiBrief && (
+                        <span style={{
+                          marginLeft: 'auto', fontSize: '0.62rem', fontWeight: 700,
+                          padding: '1px 7px', borderRadius: 999,
+                          background: 'rgba(16,185,129,0.12)', color: '#10b981',
+                          border: '1px solid rgba(16,185,129,0.32)',
+                        }}>
+                          ✨ {isNe ? 'एआई सम्पादकीय संक्षेप' : 'AI Editorial Synthesis'}
+                        </span>
+                      )}
+                      {!aiBrief && aiLoading && (
+                        <span style={{ marginLeft: 'auto', fontSize: '0.62rem', color: 'var(--text-4)' }}>
+                          {isNe ? 'संक्षेप तयार हुँदैछ…' : 'Synthesizing…'}
+                        </span>
+                      )}
                     </div>
 
                     <div className="nr-lead-prose">
-                      {brief.leadStory.paragraphs.map((p, idx) => (
-                        <p key={idx}>
-                          {p.text}
-                          <CiteRefs nums={p.citationNums} onJump={onJump} formatNumber={formatNumber} isNe={isNe} />
-                        </p>
-                      ))}
+                      {aiBrief?.detailedSummary
+                        ? aiBrief.detailedSummary.split(/\n{2,}/).filter(Boolean).map((txt, idx) => (
+                          <p key={`ai-${idx}`}>{txt.trim()}</p>
+                        ))
+                        : aiBrief?.summary
+                          ? <p>{aiBrief.summary}</p>
+                          : brief.leadStory.paragraphs.map((p, idx) => (
+                            <p key={idx}>
+                              {p.text}
+                              <CiteRefs nums={p.citationNums} onJump={onJump} formatNumber={formatNumber} isNe={isNe} />
+                            </p>
+                          ))}
                     </div>
 
                     <div className="nr-lead-foot">
@@ -327,7 +390,13 @@ export default function NewsroomArticleView({ articles = [] }) {
                   <span className="nr-why-label">
                     {isNe ? 'किन महत्त्वपूर्ण छ' : 'WHY IT MATTERS'}
                   </span>
-                  <p>{brief.leadStory.whyItMatters}</p>
+                  <p>{aiBrief?.whyItMatters || brief.leadStory.whyItMatters}</p>
+                  {aiBrief?.whatsNext && (
+                    <p style={{ marginTop: 6, fontSize: '0.78rem', opacity: 0.9 }}>
+                      <strong>{isNe ? 'अब के हुन्छ: ' : "What's next: "}</strong>
+                      {aiBrief.whatsNext}
+                    </p>
+                  )}
                 </div>
               </section>
             )}

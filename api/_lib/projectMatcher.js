@@ -47,7 +47,7 @@ function normalizeHeadlineKey(title) {
 export function extractReportedProgress(title, description = '') {
   const sources = [String(title || ''), String(description || '')];
   const progressCtx = /(?:progress|complete|completed|completion|physical|achieved|reached|reaches|stands at|hit|around|about|over|nearly|प्रगति|सम्पन्न|पूरा|निर्माण|काम)/i;
-  const rejectCtx = /(?<![\p{L}\p{N}])(?:tax|inflation|interest|rate|tariff|discount|equity|stake|share|royalty|subsidy|gdp|growth|drop|fall|increase in fare|toll|budget cut|कर|ब्याज|सेयर|रोयल्टी|मुद्रास्फीति)(?![\p{L}\p{N}])/iu;
+  const rejectCtx = /(?<![\p{L}\p{N}])(?:tax|inflation|interest|rate|tariff|discount|equity|stake|share|royalty|subsidy|gdp|growth|drop|fall|increase in fare|toll|budget cut|payment|payments|usage|users|riders|drivers|कर|ब्याज|सेयर|रोयल्टी|मुद्रास्फीति|भुक्तानी)(?![\p{L}\p{N}])/iu;
 
   for (const raw of sources) {
     if (!raw) continue;

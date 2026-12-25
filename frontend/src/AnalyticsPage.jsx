@@ -1,7 +1,8 @@
-import React, { useMemo, useState as useStateInner, useCallback } from 'react';
+import React, { useMemo, useState, useCallback } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 import { CAT_COLORS, CAT_ICONS, RSS_FEEDS, FEED_TYPES, PROVINCES } from './data.js';
 import { clusterArticles as buildStoryClusters } from './utils/clustering.js';
+import { isInternationalArticle } from './utils/articleFilters.js';
 import NewsroomArticleView from './components/NewsroomArticleView.jsx';
 import { useLanguage } from './context/LanguageContext.jsx';
 import {
@@ -34,10 +35,30 @@ function getStatusConfig(isNe) {
   };
 }
 
+function escapeRegExp(s) {
+  return String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function matchArticlesByPhrases(articles, phrases = [], maxItems = 2) {
+  if (!Array.isArray(articles) || phrases.length === 0) return [];
+  const matchers = phrases.map((p) => new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(p)}(?![\\p{L}\\p{N}])`, 'iu'));
+  const hits = [];
+  for (const a of articles) {
+    if (!a || isInternationalArticle(a)) continue;
+    const text = `${a.title || ''} ${a.description || ''}`;
+    if (matchers.some((re) => re.test(text))) {
+      hits.push(a);
+    }
+  }
+  return hits
+    .sort((x, y) => (new Date(y.date || 0).getTime() || 0) - (new Date(x.date || 0).getTime() || 0))
+    .slice(0, maxItems);
+}
+
 function StoryClusterCard({ cluster, idx }) {
   const { effectiveLang, isNe, formatNumber, formatDate, localizeArticle } = useLanguage();
-  const [expanded, setExpanded] = useStateInner(false);
-  const st = getStatusConfig(isNe)[cluster.status];
+  const [expanded, setExpanded] = useState(false);
+  const st = getStatusConfig(isNe)[cluster.status] || getStatusConfig(isNe).archived;
   const catColor = CAT_COLORS[cluster.category] || '#64748b';
   const catIcon = CAT_ICONS[cluster.category] || '📰';
 
@@ -59,6 +80,12 @@ function StoryClusterCard({ cluster, idx }) {
 
   const locSources = cluster.sources.map((s) => localizeSourceName(s, effectiveLang));
 
+  const openStorySynthesis = () => {
+    if (!cluster.lead?.id) return;
+    window.location.hash = `#/story?id=${encodeURIComponent(cluster.lead.id)}&lang=${encodeURIComponent(effectiveLang)}`;
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
   return (
     <div className="story-cluster" style={{ '--accent': catColor }}>
       <div className="story-cluster-head">
@@ -77,7 +104,7 @@ function StoryClusterCard({ cluster, idx }) {
                 📡 {formatNumber(cluster.sources.length)} {isNe ? 'स्रोत' : `source${cluster.sources.length > 1 ? 's' : ''}`}
               </span>
               <span style={{ fontSize: '0.65rem', color: 'var(--text-4)', fontWeight: 600 }}>
-                📰 {formatNumber(cluster.articles.length)} {isNe ? 'लेख' : 'articles'}
+                📰 {formatNumber(cluster.articles.length)} {isNe ? 'लेख' : `article${cluster.articles.length > 1 ? 's' : ''}`}
               </span>
               <span style={{ fontSize: '0.65rem', color: 'var(--text-4)', fontWeight: 600 }}>
                 🕐 {spanLabel}
@@ -86,11 +113,18 @@ function StoryClusterCard({ cluster, idx }) {
           </div>
         </div>
 
-        <button className="story-expand-btn" onClick={() => setExpanded((e) => !e)}>
-          {expanded
-            ? (isNe ? '▲ संक्षेप गर्नुहोस्' : '▲ Collapse')
-            : (isNe ? `▼ सबै ${formatNumber(cluster.articles.length)} देखाउनुहोस्` : `▼ Show all ${cluster.articles.length}`)}
-        </button>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+          {cluster.lead?.id && (
+            <button type="button" className="story-expand-btn" onClick={openStorySynthesis} style={{ color: 'var(--royal-light)' }}>
+              {isNe ? 'पूरा संक्षेप →' : 'Synthesis →'}
+            </button>
+          )}
+          <button type="button" className="story-expand-btn" onClick={() => setExpanded((e) => !e)}>
+            {expanded
+              ? (isNe ? '▲ संक्षेप' : '▲ Collapse')
+              : (isNe ? `▼ सबै ${formatNumber(cluster.articles.length)}` : `▼ Show all ${cluster.articles.length}`)}
+          </button>
+        </div>
       </div>
 
       <div className="story-depth-wrap">
@@ -99,7 +133,7 @@ function StoryClusterCard({ cluster, idx }) {
           <div
             className="story-depth-fill"
             style={{
-              width: `${Math.min(100, cluster.articles.length * 14)}%`,
+              width: `${Math.min(100, cluster.articles.length * 16)}%`,
               background: `linear-gradient(90deg, ${catColor}80, ${catColor})`,
             }}
           />
@@ -113,9 +147,9 @@ function StoryClusterCard({ cluster, idx }) {
             <span>
               {isNe
                 ? `··· अघिल्ला ${formatNumber(hidden)} लेख लुकाइएका छन्`
-                : `···  ${hidden} earlier article${hidden !== 1 ? 's' : ''} hidden`}
+                : `··· ${hidden} earlier article${hidden !== 1 ? 's' : ''} hidden`}
             </span>
-            <button className="story-expand-btn-inline" onClick={() => setExpanded(true)}>
+            <button type="button" className="story-expand-btn-inline" onClick={() => setExpanded(true)}>
               {isNe ? 'सबै देखाउनुहोस्' : 'Show all'}
             </button>
           </div>
@@ -154,7 +188,7 @@ function StoryClusterCard({ cluster, idx }) {
                   {article.title}
                 </a>
                 {article.description && (
-                  <div className="timeline-desc">{article.description.slice(0, 120)}{article.description.length > 120 ? '…' : ''}</div>
+                  <div className="timeline-desc">{article.description.slice(0, 140)}{article.description.length > 140 ? '…' : ''}</div>
                 )}
               </div>
             </div>
@@ -176,19 +210,25 @@ function StoryClusterCard({ cluster, idx }) {
 
 function StoriesTab({ articles }) {
   const { effectiveLang, isNe, formatNumber, localizeArticle } = useLanguage();
-  const [filterCat, setFilterCat] = useStateInner('all');
-  const [filterStatus, setFilterStatus] = useStateInner('all');
-  const [sortBy, setSortBy] = useStateInner('status');
-  const [search, setSearch] = useStateInner('');
+  const [filterCat, setFilterCat] = useState('all');
+  const [filterStatus, setFilterStatus] = useState('all');
+  const [sortBy, setSortBy] = useState('depth');
+  const [search, setSearch] = useState('');
+  const [onlyMulti, setOnlyMulti] = useState(true);
 
   const clusters = useMemo(() => {
-    const raw = buildStoryClusters(articles, { threshold: 0.32, maxItems: 300 });
+    const nepalPool = filterCat === 'international'
+      ? articles
+      : articles.filter((a) => !isInternationalArticle(a));
+    const raw = buildStoryClusters(nepalPool, { threshold: 0.34, maxItems: 500 });
     return raw.map((c) => ({
       ...c,
       articles: [...c.articles].reverse(),
       latestDate: c.latestMs || 0,
     }));
-  }, [articles]);
+  }, [articles, filterCat]);
+
+  const multiCount = useMemo(() => clusters.filter((c) => c.articles.length >= 2).length, [clusters]);
 
   const allCats = useMemo(() => {
     const cats = new Set(clusters.map((c) => c.category));
@@ -196,7 +236,9 @@ function StoriesTab({ articles }) {
   }, [clusters]);
 
   const filtered = useMemo(() => {
-    let list = clusters;
+    let list = onlyMulti && multiCount > 0
+      ? clusters.filter((c) => c.articles.length >= 2)
+      : clusters;
     if (filterCat !== 'all') list = list.filter((c) => c.category === filterCat);
     if (filterStatus !== 'all') list = list.filter((c) => c.status === filterStatus);
     if (search.trim()) {
@@ -210,17 +252,17 @@ function StoriesTab({ articles }) {
         );
       });
     }
-    if (sortBy === 'depth') list = [...list].sort((a, b) => b.articles.length - a.articles.length);
+    if (sortBy === 'depth') list = [...list].sort((a, b) => b.articles.length - a.articles.length || b.latestDate - a.latestDate);
     if (sortBy === 'recency') list = [...list].sort((a, b) => b.latestDate - a.latestDate);
     return list;
-  }, [clusters, filterCat, filterStatus, sortBy, search, localizeArticle, effectiveLang]);
+  }, [clusters, onlyMulti, multiCount, filterCat, filterStatus, sortBy, search, localizeArticle, effectiveLang]);
 
   const stats = useMemo(() => ({
-    total: clusters.length,
-    developing: clusters.filter((c) => c.status === 'developing').length,
-    maturing: clusters.filter((c) => c.status === 'maturing').length,
-    archived: clusters.filter((c) => c.status === 'archived').length,
-  }), [clusters]);
+    total: multiCount,
+    developing: clusters.filter((c) => c.articles.length >= 2 && c.status === 'developing').length,
+    maturing: clusters.filter((c) => c.articles.length >= 2 && c.status === 'maturing').length,
+    archived: clusters.filter((c) => c.articles.length >= 2 && c.status === 'archived').length,
+  }), [clusters, multiCount]);
 
   if (articles.length === 0) {
     return (
@@ -234,9 +276,9 @@ function StoriesTab({ articles }) {
 
   return (
     <>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(130px,1fr))', gap: 12, marginBottom: 16 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(145px,1fr))', gap: 12, marginBottom: 16 }}>
         {[
-          { label: isNe ? 'कथा शृङ्खला' : 'Story Threads', val: stats.total, icon: '🧵', color: '#7c3aed' },
+          { label: isNe ? 'बहु-स्रोत कथा' : 'Verified Threads', val: stats.total, icon: '🧵', color: '#7c3aed' },
           { label: isNe ? 'विकसित हुँदै' : 'Developing', val: stats.developing, icon: '🔴', color: '#ef4444' },
           { label: isNe ? 'परिपक्व' : 'Maturing', val: stats.maturing, icon: '🟡', color: '#f59e0b' },
           { label: isNe ? 'अभिलेखित' : 'Archived', val: stats.archived, icon: '⚫', color: '#64748b' },
@@ -255,10 +297,21 @@ function StoriesTab({ articles }) {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder={isNe ? 'कथा शृङ्खला खोज्नुहोस्…' : 'Search stories…'}
+            placeholder={isNe ? 'कथा शृङ्खला खोज्नुहोस्…' : 'Search story threads…'}
             className="story-search-input"
           />
         </div>
+
+        <button
+          type="button"
+          className={`chip ${onlyMulti ? 'on' : ''}`}
+          onClick={() => setOnlyMulti((v) => !v)}
+          style={{ fontSize: '0.72rem', padding: '5px 11px', whiteSpace: 'nowrap' }}
+        >
+          {onlyMulti
+            ? (isNe ? `✓ बहु-स्रोत मात्र (${formatNumber(multiCount)})` : `✓ Multi-Source (${multiCount})`)
+            : (isNe ? 'सबै रिपोर्ट देखाउनुहोस्' : 'Showing All')}
+        </button>
 
         <select value={filterCat} onChange={(e) => setFilterCat(e.target.value)} className="story-select">
           {allCats.map((c) => (
@@ -276,13 +329,13 @@ function StoriesTab({ articles }) {
         </select>
 
         <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="story-select">
-          <option value="status">{isNe ? 'क्रम: अवस्था' : 'Sort: Status'}</option>
           <option value="depth">{isNe ? 'क्रम: गहिराइ' : 'Sort: Depth'}</option>
           <option value="recency">{isNe ? 'क्रम: नवीनता' : 'Sort: Recency'}</option>
+          <option value="status">{isNe ? 'क्रम: अवस्था' : 'Sort: Score'}</option>
         </select>
 
         <span style={{ fontSize: '0.72rem', color: 'var(--text-4)', flexShrink: 0 }}>
-          {formatNumber(filtered.length)} {isNe ? 'शृङ्खला' : `story thread${filtered.length !== 1 ? 's' : ''}`}
+          {formatNumber(filtered.length)} {isNe ? 'शृङ्खला' : `thread${filtered.length !== 1 ? 's' : ''}`}
         </span>
       </div>
 
@@ -290,11 +343,16 @@ function StoriesTab({ articles }) {
         <div className="card" style={{ textAlign: 'center', padding: 32, color: 'var(--text-3)' }}>
           <div style={{ fontSize: '2rem', marginBottom: 8 }}>🔍</div>
           <div>{isNe ? 'तपाईंको फिल्टरसँग मिल्ने कथा भेटिएन' : 'No story threads match your filters'}</div>
+          {onlyMulti && (
+            <button type="button" className="chip" onClick={() => setOnlyMulti(false)} style={{ marginTop: 10 }}>
+              {isNe ? 'सबै एकल समाचार पनि देखाउनुहोस्' : 'Include single-report stories'}
+            </button>
+          )}
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {filtered.map((cluster, idx) => (
-            <StoryClusterCard key={idx} cluster={cluster} idx={idx} />
+          {filtered.slice(0, 60).map((cluster, idx) => (
+            <StoryClusterCard key={cluster.id || idx} cluster={cluster} idx={idx} />
           ))}
         </div>
       )}
@@ -303,35 +361,35 @@ function StoriesTab({ articles }) {
 }
 
 const POLICIES = [
-  { title: '100-Day Governance Reform Agenda', ministry: 'PMO', status: 'implementing', progress: 15 },
-  { title: 'Ministry Restructuring (17 limit)', ministry: 'PMO', status: 'in committee', progress: 30 },
-  { title: 'Digital Signature System Rollout', ministry: 'MoCIT', status: 'approved', progress: 40 },
-  { title: 'Free Blue Bus for Women', ministry: 'MoPIT', status: 'announced', progress: 10 },
-  { title: 'Anti-Corruption & Assets Probe', ministry: 'CIAA/Gov', status: 'implementing', progress: 25 },
-  { title: 'Local Govt Pilot Projects Scaling', ministry: 'NPC', status: 'approved', progress: 45 },
+  { title: '100-Day Governance Reform Agenda', ministry: 'PMO', status: 'implementing', progress: 15, keywords: ['100-day', 'governance reform', '१००-दिने', 'सुशासन'] },
+  { title: 'Ministry Restructuring (17 limit)', ministry: 'PMO', status: 'in committee', progress: 30, keywords: ['ministry restructuring', '17 ministries', 'मन्त्रालय पुनर्संरचना'] },
+  { title: 'Digital Signature System Rollout', ministry: 'MoCIT', status: 'approved', progress: 40, keywords: ['digital signature', 'national id', 'डिजिटल हस्ताक्षर', 'राष्ट्रिय परिचयपत्र'] },
+  { title: 'Free Blue Bus for Women', ministry: 'MoPIT', status: 'announced', progress: 10, keywords: ['blue bus', 'free bus', 'निःशुल्क बस'] },
+  { title: 'Anti-Corruption & Assets Probe', ministry: 'CIAA/Gov', status: 'implementing', progress: 25, keywords: ['asset investigation committee', 'assets probe', 'सम्पत्ति छानबिन समिति'] },
+  { title: 'Local Govt Pilot Projects Scaling', ministry: 'NPC', status: 'approved', progress: 45, keywords: ['local government', 'pilot project', 'स्थानीय तह'] },
 ];
 
 const OFFICIALS = [
-  { name: 'Balendra Shah', role: 'Prime Minister & Home Affairs', type: 'Cabinet', score: 92, trend: '+5', decisions: 45 },
-  { name: 'Swarnim Wagle', role: 'Finance Minister', type: 'Cabinet', score: 88, trend: '+3', decisions: 32 },
-  { name: 'Shishir Khanal', role: 'Foreign Affairs Minister', type: 'Cabinet', score: 85, trend: '+1', decisions: 28 },
-  { name: 'Sobita Gautam', role: 'Law, Justice & Parl. Affairs', type: 'Cabinet', score: 82, trend: '+4', decisions: 19 },
-  { name: 'Biraj Bhakta Shrestha', role: 'Energy, Water & Irrigation', type: 'Cabinet', score: 79, trend: '+2', decisions: 15 },
-  { name: 'Sasmit Pokharel', role: 'Education, Science & Tech', type: 'Cabinet', score: 77, trend: '+3', decisions: 11 },
-  { name: 'Sunil Lamsal', role: 'Physical Infra. & Transport', type: 'Cabinet', score: 75, trend: '+1', decisions: 9 },
-  { name: 'Bikram Timilsina', role: 'Communication & IT', type: 'Cabinet', score: 74, trend: '+2', decisions: 8 },
-  { name: 'Pratibha Rawal', role: 'Federal Affairs & Gen. Admin', type: 'Cabinet', score: 72, trend: '-1', decisions: 7 },
-  { name: 'Sita Badi', role: 'Women, Children & Sr. Citizens', type: 'Cabinet', score: 70, trend: '0', decisions: 5 },
-  { name: 'Nisha Mehta', role: 'Health & Population', type: 'Cabinet', score: 68, trend: '+1', decisions: 6 },
-  { name: 'Gita Chaudhary', role: 'Agriculture & Livestock Dev.', type: 'Cabinet', score: 65, trend: '+2', decisions: 4 },
-  { name: 'Khadka Raj Paudel', role: 'Culture, Tourism & Civil Aviation', type: 'Cabinet', score: 64, trend: '-2', decisions: 3 },
-  { name: 'Ram Chandra Paudel', role: 'President', type: 'State Head', score: 80, trend: '0', decisions: 12 },
-  { name: 'Ramsahay Prasad Yadav', role: 'Vice President', type: 'State Head', score: 75, trend: '0', decisions: 4 },
-  { name: 'Sapana Pradhan Malla', role: 'Acting Chief Justice', type: 'Constitutional', score: 85, trend: '+2', decisions: 18 },
-  { name: 'Dol Prasad Aryal', role: 'Speaker, House of Reps', type: 'State Head', score: 82, trend: '+3', decisions: 22 },
-  { name: 'Prem Kumar Rai', role: 'Chief Commissioner, CIAA', type: 'Constitutional', score: 78, trend: '+1', decisions: 15 },
-  { name: 'Toyam Raya', role: 'Auditor General', type: 'Constitutional', score: 81, trend: '+2', decisions: 10 },
-  { name: 'Ram Prasad Bhandari', role: 'Acting Chief Election Comm.', type: 'Constitutional', score: 76, trend: '0', decisions: 8 },
+  { name: 'Balendra Shah', role: 'Prime Minister & Home Affairs', type: 'Cabinet', index: 92, keywords: ['Balendra Shah', 'Balen', 'बालेन', 'बालेन्द्र शाह'] },
+  { name: 'Swarnim Wagle', role: 'Finance Minister', type: 'Cabinet', index: 88, keywords: ['Swarnim Wagle', 'स्वर्णिम वाग्ले'] },
+  { name: 'Shishir Khanal', role: 'Foreign Affairs Minister', type: 'Cabinet', index: 85, keywords: ['Shishir Khanal', 'शिशिर खनाल'] },
+  { name: 'Sobita Gautam', role: 'Law, Justice & Parl. Affairs', type: 'Cabinet', index: 82, keywords: ['Sobita Gautam', 'सोविता गौतम'] },
+  { name: 'Biraj Bhakta Shrestha', role: 'Energy, Water & Irrigation', type: 'Cabinet', index: 79, keywords: ['Biraj Bhakta', 'विराजभक्त श्रेष्ठ'] },
+  { name: 'Sasmit Pokharel', role: 'Education, Science & Tech', type: 'Cabinet', index: 77, keywords: ['Sasmit Pokharel', 'सस्मित पोखरेल'] },
+  { name: 'Sunil Lamsal', role: 'Physical Infra. & Transport', type: 'Cabinet', index: 75, keywords: ['Sunil Lamsal', 'सुनिल लम्साल'] },
+  { name: 'Bikram Timilsina', role: 'Communication & IT', type: 'Cabinet', index: 74, keywords: ['Bikram Timilsina', 'बिक्रम तिमिल्सिना'] },
+  { name: 'Pratibha Rawal', role: 'Federal Affairs & Gen. Admin', type: 'Cabinet', index: 72, keywords: ['Pratibha Rawal', 'प्रतिभा रावल'] },
+  { name: 'Sita Badi', role: 'Women, Children & Sr. Citizens', type: 'Cabinet', index: 70, keywords: ['Sita Badi', 'सीता बादी'] },
+  { name: 'Nisha Mehta', role: 'Health & Population', type: 'Cabinet', index: 68, keywords: ['Nisha Mehta', 'निशा मेहता'] },
+  { name: 'Gita Chaudhary', role: 'Agriculture & Livestock Dev.', type: 'Cabinet', index: 65, keywords: ['Gita Chaudhary', 'गीता चौधरी'] },
+  { name: 'Khadka Raj Paudel', role: 'Culture, Tourism & Civil Aviation', type: 'Cabinet', index: 64, keywords: ['Khadka Raj Paudel', 'खड्गराज पौडेल'] },
+  { name: 'Ram Chandra Paudel', role: 'President', type: 'State Head', index: 80, keywords: ['Ram Chandra Paudel', 'Ramchandra Paudel', 'रामचन्द्र पौडेल'] },
+  { name: 'Ramsahay Prasad Yadav', role: 'Vice President', type: 'State Head', index: 75, keywords: ['Ramsahay Prasad', 'रामसहाय प्रसाद'] },
+  { name: 'Sapana Pradhan Malla', role: 'Acting Chief Justice', type: 'Constitutional', index: 85, keywords: ['Sapana Pradhan Malla', 'सपना प्रधान मल्ल'] },
+  { name: 'Dol Prasad Aryal', role: 'Speaker, House of Reps', type: 'State Head', index: 82, keywords: ['Dol Prasad Aryal', 'डोलप्रसाद अर्याल'] },
+  { name: 'Prem Kumar Rai', role: 'Chief Commissioner, CIAA', type: 'Constitutional', index: 78, keywords: ['Prem Kumar Rai', 'प्रेमकुमार राई'] },
+  { name: 'Toyam Raya', role: 'Auditor General', type: 'Constitutional', index: 81, keywords: ['Toyam Raya', 'तोयम राया'] },
+  { name: 'Ram Prasad Bhandari', role: 'Acting Chief Election Comm.', type: 'Constitutional', index: 76, keywords: ['Ram Prasad Bhandari', 'रामप्रसाद भण्डारी'] },
 ];
 
 function TTip({ active, payload }) {
@@ -346,9 +404,26 @@ function TTip({ active, payload }) {
   );
 }
 
-export function AnalyticsPage({ articles = [], feedStatus = {} }) {
-  const { effectiveLang, isNe, formatNumber, localizeArticle, t } = useLanguage();
-  const [tab, setTab] = React.useState(readAnalyticsTab);
+export function AnalyticsPage({ articles = [], feedStatus = {}, archiveStats = null }) {
+  const { effectiveLang, isNe, formatNumber, localizeArticle } = useLanguage();
+  const [tab, setTab] = useState(readAnalyticsTab);
+
+  // Overview filters
+  const [ovSearch, setOvSearch] = useState('');
+  const [ovCat, setOvCat] = useState('all');
+
+  // Policy filters
+  const [policyStatus, setPolicyStatus] = useState('all');
+
+  // Officials filters
+  const [offGroup, setOffGroup] = useState('all');
+  const [offSearch, setOffSearch] = useState('');
+  const [offSort, setOffSort] = useState('mentions');
+
+  // Sources filters
+  const [srcSearch, setSrcSearch] = useState('');
+  const [srcType, setSrcType] = useState('all');
+  const [srcHealth, setSrcHealth] = useState('all');
 
   const selectTab = useCallback((nextTab) => {
     setTab(nextTab);
@@ -357,9 +432,16 @@ export function AnalyticsPage({ articles = [], feedStatus = {} }) {
     }
   }, [effectiveLang]);
 
+  const hasArchive = Boolean(archiveStats?.total > 0);
+  const totalCount = hasArchive ? archiveStats.total : articles.length;
+
   const catData = useMemo(() => {
     const m = {};
-    articles.forEach((a) => { m[a.category] = (m[a.category] || 0) + 1; });
+    if (hasArchive && archiveStats.byCategory) {
+      Object.entries(archiveStats.byCategory).forEach(([k, v]) => { m[k] = Number(v || 0); });
+    } else {
+      articles.forEach((a) => { m[a.category] = (m[a.category] || 0) + 1; });
+    }
     return Object.entries(m)
       .map(([name, value]) => {
         const label = localizeCategory(name, effectiveLang);
@@ -372,13 +454,36 @@ export function AnalyticsPage({ articles = [], feedStatus = {} }) {
         };
       })
       .sort((a, b) => b.value - a.value);
-  }, [articles, effectiveLang]);
+  }, [articles, archiveStats, hasArchive, effectiveLang]);
+
+  const trendData = useMemo(() => {
+    const counts = new Map();
+    const today = new Date();
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(today.getTime() - i * 86_400_000);
+      const key = d.toISOString().slice(0, 10);
+      counts.set(key, 0);
+    }
+    for (const a of articles) {
+      const d = new Date(a.date || 0);
+      if (Number.isNaN(d.getTime())) continue;
+      const key = d.toISOString().slice(0, 10);
+      if (counts.has(key)) counts.set(key, counts.get(key) + 1);
+    }
+    return [...counts.entries()].map(([day, value]) => ({
+      name: day.slice(5),
+      displayName: day,
+      value,
+      fill: '#2563eb',
+    }));
+  }, [articles]);
 
   const srcData = useMemo(() => {
     const m = {};
     articles.forEach((a) => { m[a.source] = (m[a.source] || 0) + 1; });
     return Object.entries(m).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value);
   }, [articles]);
+  const maxSrcVal = Math.max(...srcData.map((x) => x.value), 1);
 
   const sourceMetrics = useMemo(() => {
     const total = RSS_FEEDS.length;
@@ -411,27 +516,92 @@ export function AnalyticsPage({ articles = [], feedStatus = {} }) {
     };
   }, [feedStatus]);
 
+  const latestFiltered = useMemo(() => {
+    const q = ovSearch.trim().toLowerCase();
+    return articles.filter((a) => {
+      if (ovCat !== 'all' && a.category !== ovCat) return false;
+      if (!q) return true;
+      return (a.title || '').toLowerCase().includes(q) || (a.source || '').toLowerCase().includes(q);
+    }).slice(0, 25);
+  }, [articles, ovCat, ovSearch]);
+
   const activeFeedTypes = isNe ? FEED_TYPES_NE : FEED_TYPES;
-  const activePolicies = isNe ? POLICIES_NE : POLICIES;
+  const activePolicies = useMemo(() => {
+    const base = isNe ? POLICIES_NE : POLICIES;
+    return base.map((p, idx) => {
+      const keywords = POLICIES[idx]?.keywords || [];
+      const linked = matchArticlesByPhrases(articles, keywords, 2);
+      return { ...p, rawStatus: POLICIES[idx]?.status || p.status, linked };
+    }).filter((p) => policyStatus === 'all' || p.rawStatus === policyStatus);
+  }, [isNe, articles, policyStatus]);
+
+  const officialRows = useMemo(() => {
+    const q = offSearch.trim().toLowerCase();
+    return OFFICIALS.map((o) => {
+      const neOff = isNe ? OFFICIALS_NE[o.name] : null;
+      const matches = matchArticlesByPhrases(articles, o.keywords, 5);
+      return {
+        ...o,
+        dispName: neOff?.name || o.name,
+        dispRole: neOff?.role || o.role,
+        mentions: matches.length,
+        latestArticle: matches[0] || null,
+      };
+    })
+      .filter((o) => {
+        if (offGroup === 'cabinet' && o.type !== 'Cabinet') return false;
+        if (offGroup === 'constitutional' && o.type === 'Cabinet') return false;
+        if (!q) return true;
+        return o.name.toLowerCase().includes(q) || o.dispName.toLowerCase().includes(q) || o.role.toLowerCase().includes(q);
+      })
+      .sort((a, b) => {
+        if (offSort === 'mentions') return b.mentions - a.mentions || b.index - a.index;
+        if (offSort === 'index') return b.index - a.index;
+        return a.dispName.localeCompare(b.dispName);
+      });
+  }, [articles, isNe, offGroup, offSearch, offSort]);
+
+  const sourceRows = useMemo(() => {
+    const q = srcSearch.trim().toLowerCase();
+    return RSS_FEEDS.map((f) => {
+      const s = feedStatus[f.id];
+      const count = articles.filter((a) => a.source === f.name).length;
+      const health = s ? (s.ok ? 'live' : 'failed') : 'pending';
+      return { feed: f, s, count, health };
+    })
+      .filter(({ feed, health }) => {
+        if (srcType !== 'all' && feed.type !== srcType) return false;
+        if (srcHealth !== 'all' && health !== srcHealth) return false;
+        if (!q) return true;
+        return feed.name.toLowerCase().includes(q) || localizeSourceName(feed.name, effectiveLang).toLowerCase().includes(q);
+      })
+      .sort((a, b) => b.count - a.count);
+  }, [articles, feedStatus, srcSearch, srcType, srcHealth, effectiveLang]);
 
   return (
     <div className="page">
       <div className="page-title">📈 {isNe ? 'विश्लेषण तथा गुप्तचर सूचना' : 'Analytics & Intelligence'}</div>
 
-      <div className="tabs">
+      <nav className="dash-tabs-bar" aria-label={isNe ? 'विश्लेषण वर्गहरू' : 'Analytics views'}>
         {[
-          { id: 'newsroom', label: isNe ? '📰 न्यूजरुम संक्षेप' : '📰 Newsroom Brief' },
-          { id: 'overview', label: isNe ? '📊 समग्र विवरण' : '📊 Overview' },
-          { id: 'stories', label: isNe ? '🧵 कथा शृङ्खला' : '🧵 Stories' },
-          { id: 'policies', label: isNe ? '📋 नीतिहरू' : '📋 Policies' },
-          { id: 'officials', label: isNe ? '🏆 पदाधिकारीहरू' : '🏆 Officials' },
-          { id: 'sources', label: isNe ? '📡 स्रोतहरू' : '📡 Sources' },
+          { id: 'newsroom', label: isNe ? '📰 न्यूजरुम संक्षेप' : '📰 Newsroom Brief', color: '#dc143c' },
+          { id: 'overview', label: isNe ? '📊 समग्र विवरण' : '📊 Overview', color: '#2563eb' },
+          { id: 'stories', label: isNe ? '🧵 कथा शृङ्खला' : '🧵 Stories', color: '#7c3aed' },
+          { id: 'policies', label: isNe ? '📋 नीतिहरू' : '📋 Policies', color: '#059669' },
+          { id: 'officials', label: isNe ? '🏛️ पदाधिकारीहरू' : '🏛️ Officials', color: '#d97706' },
+          { id: 'sources', label: isNe ? '📡 स्रोतहरू' : '📡 Sources', color: '#0891b2' },
         ].map((item) => (
-          <button key={item.id} className={`tab-btn ${tab === item.id ? 'active' : ''}`} onClick={() => selectTab(item.id)}>
+          <button
+            key={item.id}
+            type="button"
+            className={`dash-tab-pill${tab === item.id ? ' active' : ''}`}
+            style={{ '--tab-clr': item.color }}
+            onClick={() => selectTab(item.id)}
+          >
             {item.label}
           </button>
         ))}
-      </div>
+      </nav>
 
       {tab === 'newsroom' && <NewsroomArticleView articles={articles} />}
 
@@ -443,21 +613,23 @@ export function AnalyticsPage({ articles = [], feedStatus = {} }) {
             <div className="card">
               <div className="card-head">
                 <span className="card-title">{isNe ? '📊 वर्गअनुसार लेखहरू' : '📊 Articles by Category'}</span>
-                <span className="card-sub">{formatNumber(articles.length)} {isNe ? 'कुल' : 'total'}</span>
+                <span className="card-sub">
+                  {formatNumber(totalCount)} {hasArchive ? (isNe ? 'सङ्ग्रहित' : 'archived') : (isNe ? 'कुल' : 'total')}
+                </span>
               </div>
               <ResponsiveContainer width="100%" height={240}>
-                <BarChart data={catData} margin={{ left: -15 }}>
+                <BarChart data={catData} margin={{ left: -12 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="rgba(99,120,150,0.15)" />
                   <XAxis
                     dataKey="name"
-                    stroke="#64748b"
+                    stroke="var(--text-4)"
                     fontSize={10}
                     angle={-30}
                     textAnchor="end"
                     height={54}
                     tickFormatter={(v) => localizeCategory(v, effectiveLang)}
                   />
-                  <YAxis stroke="#64748b" fontSize={11} tickFormatter={(v) => formatNumber(v)} />
+                  <YAxis stroke="var(--text-4)" fontSize={11} tickFormatter={(v) => formatNumber(v)} />
                   <Tooltip content={<TTip />} />
                   <Bar dataKey="value" radius={[4, 4, 0, 0]}>
                     {catData.map((e, i) => <Cell key={i} fill={e.fill} />)}
@@ -467,33 +639,52 @@ export function AnalyticsPage({ articles = [], feedStatus = {} }) {
             </div>
 
             <div className="card">
-              <div className="card-head"><span className="card-title">{isNe ? '📡 स्रोत प्रदर्शन' : '📡 Source Performance'}</span></div>
+              <div className="card-head">
+                <span className="card-title">{isNe ? '📅 पछिल्ला ७ दिनको समाचार प्रवाह' : '📅 7-Day Coverage Volume'}</span>
+                <span className="card-sub">{isNe ? `पछिल्ला ${formatNumber(articles.length)} लेख` : `Latest ${articles.length.toLocaleString()} loaded`}</span>
+              </div>
+              <ResponsiveContainer width="100%" height={240}>
+                <BarChart data={trendData} margin={{ left: -16 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(99,120,150,0.15)" />
+                  <XAxis dataKey="name" stroke="var(--text-4)" fontSize={11} />
+                  <YAxis stroke="var(--text-4)" fontSize={11} tickFormatter={(v) => formatNumber(v)} />
+                  <Tooltip content={<TTip />} />
+                  <Bar dataKey="value" radius={[4, 4, 0, 0]} fill="#2563eb" />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          <div className="grid-2">
+            <div className="card">
+              <div className="card-head">
+                <span className="card-title">{isNe ? '📡 स्रोत प्रदर्शन' : '📡 Source Performance'}</span>
+                <span className="card-sub">{formatNumber(srcData.length)} {isNe ? 'सक्रिय' : 'active'}</span>
+              </div>
               <div style={{ overflowY: 'auto', maxHeight: 240 }}>
                 {srcData.map((s, i) => (
                   <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
-                    <div style={{ fontSize: '0.75rem', color: '#94a3b8', width: 130, flexShrink: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-2)', width: 140, flexShrink: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {localizeSourceName(s.name, effectiveLang)}
                     </div>
-                    <div style={{ flex: 1, height: 6, background: '#1e2a3a', borderRadius: 3, overflow: 'hidden' }}>
+                    <div style={{ flex: 1, height: 6, background: 'var(--bg-raised)', borderRadius: 3, overflow: 'hidden' }}>
                       <div style={{
-                        width: `${(s.value / Math.max(...srcData.map((x) => x.value))) * 100}%`,
+                        width: `${(s.value / maxSrcVal) * 100}%`,
                         height: '100%', background: 'linear-gradient(90deg,#3b82f6,#10b981)',
-                        borderRadius: 3, transition: 'width 1s',
+                        borderRadius: 3, transition: 'width 0.8s ease',
                       }} />
                     </div>
-                    <div style={{ fontSize: '0.72rem', color: 'var(--text-1)', fontWeight: 700, width: 28, textAlign: 'right' }}>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-1)', fontWeight: 700, minWidth: 36, textAlign: 'right' }}>
                       {formatNumber(s.value)}
                     </div>
                   </div>
                 ))}
               </div>
             </div>
-          </div>
 
-          <div className="grid-2">
             <div className="card">
-              <div className="card-head"><span className="card-title">{isNe ? '📶 स्रोत ड्यासबोर्ड' : '📶 Source Dashboard'}</span></div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(120px,1fr))', gap: 10 }}>
+              <div className="card-head"><span className="card-title">{isNe ? '📶 स्रोत स्वास्थ्य सारांश' : '📶 Source Health Summary'}</span></div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(115px,1fr))', gap: 10 }}>
                 <div className="stat-card" style={{ borderTopColor: '#1a6aff' }}>
                   <div className="stat-icon">🧭</div>
                   <div className="stat-val">{formatNumber(sourceMetrics.total)}</div>
@@ -514,40 +705,21 @@ export function AnalyticsPage({ articles = [], feedStatus = {} }) {
                   <div className="stat-val">{formatNumber(sourceMetrics.failed)}</div>
                   <div className="stat-lbl">{isNe ? 'असफल' : 'Failed'}</div>
                 </div>
-                <div className="stat-card" style={{ borderTopColor: '#f59e0b' }}>
-                  <div className="stat-icon">⏳</div>
-                  <div className="stat-val">{formatNumber(sourceMetrics.pending)}</div>
-                  <div className="stat-lbl">{isNe ? 'प्रतीक्षारत' : 'Pending'}</div>
-                </div>
-                <div className="stat-card" style={{ borderTopColor: '#0ea5e9' }}>
-                  <div className="stat-icon">📘</div>
-                  <div className="stat-val">{formatNumber(sourceMetrics.facebookLinked)}</div>
-                  <div className="stat-lbl">{isNe ? 'फेसबुक आबद्ध' : 'Facebook-Linked'}</div>
-                </div>
-                <div className="stat-card" style={{ borderTopColor: '#7c3aed' }}>
-                  <div className="stat-icon">▶️</div>
-                  <div className="stat-val">{formatNumber(sourceMetrics.youtubeFeeds)}</div>
-                  <div className="stat-lbl">{isNe ? 'युट्युब फिड' : 'YouTube Feeds'}</div>
-                </div>
               </div>
-            </div>
-
-            <div className="card">
-              <div className="card-head"><span className="card-title">{isNe ? '🧩 प्रदेश स्रोत कवरेज' : '🧩 Province Source Coverage'}</span></div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginTop: 12 }}>
                 {sourceMetrics.provinceRows.map((p) => (
                   <div
                     key={p.name}
                     style={{
-                      display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px',
-                      background: 'var(--bg-raised)', borderRadius: 8, border: '1px solid var(--border)',
+                      display: 'flex', alignItems: 'center', gap: 7, padding: '5px 8px',
+                      background: 'var(--bg-raised)', borderRadius: 7, border: '1px solid var(--border)',
                     }}
                   >
-                    <div style={{ width: 10, height: 10, borderRadius: 3, background: p.color }} />
-                    <div style={{ fontSize: '0.72rem', color: 'var(--text-2)', fontWeight: 600 }}>
+                    <div style={{ width: 8, height: 8, borderRadius: 2, background: p.color }} />
+                    <div style={{ fontSize: '0.7rem', color: 'var(--text-2)', fontWeight: 600 }}>
                       {localizeProvince(p.name, effectiveLang)}
                     </div>
-                    <div style={{ marginLeft: 'auto', fontWeight: 800, color: 'var(--text-3)' }}>{formatNumber(p.count)}</div>
+                    <div style={{ marginLeft: 'auto', fontWeight: 800, color: 'var(--text-1)', fontSize: '0.72rem' }}>{formatNumber(p.count)}</div>
                   </div>
                 ))}
               </div>
@@ -555,9 +727,23 @@ export function AnalyticsPage({ articles = [], feedStatus = {} }) {
           </div>
 
           <div className="card">
-            <div className="card-head">
-              <span className="card-title">{isNe ? '📰 पछिल्ला लेखहरू' : '📰 Latest Articles'}</span>
-              <span className="card-sub">{formatNumber(articles.length)} {isNe ? 'संकलित' : 'fetched'}</span>
+            <div className="card-head" style={{ flexWrap: 'wrap', gap: 8 }}>
+              <span className="card-title">{isNe ? '📰 पछिल्ला लेखहरू' : '📰 Latest Articles Explorer'}</span>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                <input
+                  className="story-search-input"
+                  style={{ width: 200 }}
+                  value={ovSearch}
+                  onChange={(e) => setOvSearch(e.target.value)}
+                  placeholder={isNe ? 'शीर्षक वा स्रोत खोज्नुहोस्…' : 'Filter headline or source…'}
+                />
+                <select value={ovCat} onChange={(e) => setOvCat(e.target.value)} className="story-select">
+                  <option value="all">{isNe ? 'सबै वर्ग' : 'All categories'}</option>
+                  {catData.map((c) => (
+                    <option key={c.rawName} value={c.rawName}>{localizeCategory(c.rawName, effectiveLang)}</option>
+                  ))}
+                </select>
+              </div>
             </div>
             <div style={{ overflowX: 'auto' }}>
               <table className="tbl">
@@ -571,14 +757,14 @@ export function AnalyticsPage({ articles = [], feedStatus = {} }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {articles.slice(0, 20).map((raw, i) => {
+                  {latestFiltered.map((raw, i) => {
                     const a = localizeArticle(raw);
                     const rawCat = a._rawCategory || raw.category;
                     return (
-                      <tr key={i}>
-                        <td style={{ maxWidth: 300 }}>
-                          <a href={a.link || '#'} target="_blank" rel="noopener noreferrer">
-                            {a.title.length > 65 ? `${a.title.slice(0, 65)}…` : a.title}
+                      <tr key={raw.id || i}>
+                        <td style={{ maxWidth: 320 }}>
+                          <a href={a.link || '#'} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--royal-light)' }}>
+                            {a.title.length > 72 ? `${a.title.slice(0, 72)}…` : a.title}
                           </a>
                         </td>
                         <td>
@@ -608,121 +794,145 @@ export function AnalyticsPage({ articles = [], feedStatus = {} }) {
 
       {tab === 'policies' && (
         <div className="card">
-          <div className="card-head"><span className="card-title">{isNe ? '📋 नीति अनुगमन' : '📋 Policy Tracker'}</span></div>
-          <table className="tbl">
-            <thead>
-              <tr>
-                <th>{isNe ? 'नीति' : 'Policy'}</th>
-                <th>{isNe ? 'मन्त्रालय' : 'Ministry'}</th>
-                <th>{isNe ? 'अवस्था' : 'Status'}</th>
-                <th>{isNe ? 'प्रगति' : 'Progress'}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {activePolicies.map((p, i) => (
-                <tr key={i}>
-                  <td style={{ fontWeight: 600 }}>{p.title}</td>
-                  <td className="muted small">{p.ministry}</td>
-                  <td>
-                    <span className={`badge ${p.status === 'implementing' || p.status === 'approved' ? 'badge-green' : p.status === 'announced' ? 'badge-blue' : 'badge-amber'}`}>
-                      {isNe ? (POLICY_STATUS_NE[p.status] || p.status) : p.status}
-                    </span>
-                  </td>
-                  <td style={{ minWidth: 160 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <div className="prog-bar" style={{ flex: 1 }}>
-                        <div className="prog-fill" style={{ width: `${p.progress}%` }} />
-                      </div>
-                      <span className="smaller mono dim">{formatNumber(p.progress)}%</span>
-                    </div>
-                  </td>
-                </tr>
+          <div className="card-head" style={{ flexWrap: 'wrap', gap: 8 }}>
+            <span className="card-title">{isNe ? '📋 नीति अनुगमन तथा समाचार संकेत' : '📋 Policy Tracker & Live News Signals'}</span>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {['all', 'implementing', 'approved', 'in committee', 'announced'].map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  className={`chip ${policyStatus === st ? 'on' : ''}`}
+                  onClick={() => setPolicyStatus(st)}
+                  style={{ fontSize: '0.68rem', padding: '3px 9px' }}
+                >
+                  {st === 'all' ? (isNe ? 'सबै' : 'All') : (isNe ? (POLICY_STATUS_NE[st] || st) : st)}
+                </button>
               ))}
-            </tbody>
-          </table>
+            </div>
+          </div>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="tbl">
+              <thead>
+                <tr>
+                  <th>{isNe ? 'नीति' : 'Policy'}</th>
+                  <th>{isNe ? 'मन्त्रालय' : 'Ministry'}</th>
+                  <th>{isNe ? 'अवस्था' : 'Status'}</th>
+                  <th>{isNe ? 'प्रगति' : 'Progress'}</th>
+                  <th>{isNe ? 'प्रत्यक्ष समाचार' : 'Recent News Signal'}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {activePolicies.map((p, i) => (
+                  <tr key={i}>
+                    <td style={{ fontWeight: 600, minWidth: 180 }}>{p.title}</td>
+                    <td className="muted small">{p.ministry}</td>
+                    <td>
+                      <span className={`badge ${p.rawStatus === 'implementing' || p.rawStatus === 'approved' ? 'badge-green' : p.rawStatus === 'announced' ? 'badge-blue' : 'badge-amber'}`}>
+                        {isNe ? (POLICY_STATUS_NE[p.rawStatus] || p.status) : p.status}
+                      </span>
+                    </td>
+                    <td style={{ minWidth: 140 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <div className="prog-bar" style={{ flex: 1 }}>
+                          <div className="prog-fill" style={{ width: `${p.progress}%` }} />
+                        </div>
+                        <span className="smaller mono dim">{formatNumber(p.progress)}%</span>
+                      </div>
+                    </td>
+                    <td style={{ minWidth: 220 }}>
+                      {p.linked.length > 0 ? p.linked.map((raw) => {
+                        const a = localizeArticle(raw);
+                        return (
+                          <a
+                            key={raw.id}
+                            href={a.link || '#'}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ display: 'block', fontSize: '0.72rem', color: 'var(--royal-light)', marginBottom: 2, textDecoration: 'none' }}
+                          >
+                            {a.title.length > 64 ? `${a.title.slice(0, 64)}…` : a.title}
+                          </a>
+                        );
+                      }) : (
+                        <span className="muted smaller">{isNe ? 'नयाँ समाचार प्रतीक्षामा' : 'No recent signal'}</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
       {tab === 'officials' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div className="card">
-            <div className="card-head"><span className="card-title">{isNe ? '🏛️ मन्त्रिपरिषद् सदस्यहरू' : '🏛️ Cabinet Ministers'}</span></div>
-            <table className="tbl">
-              <thead>
-                <tr>
-                  <th>{isNe ? 'पदाधिकारी' : 'Official'}</th>
-                  <th>{isNe ? 'जिम्मेवारी' : 'Role'}</th>
-                  <th>{isNe ? 'अङ्क' : 'Score'}</th>
-                  <th>{isNe ? 'प्रवृत्ति' : 'Trend'}</th>
-                  <th>{isNe ? 'निर्णय' : 'Decisions'}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {OFFICIALS.filter((o) => o.type === 'Cabinet').map((o, i) => {
-                  const neOff = isNe ? OFFICIALS_NE[o.name] : null;
-                  return (
-                    <tr key={i}>
-                      <td style={{ fontWeight: 700 }}>{neOff?.name || o.name}</td>
-                      <td className="muted small">{neOff?.role || o.role}</td>
-                      <td>
-                        <span style={{
-                          fontWeight: 800, fontFamily: 'var(--mono)',
-                          color: o.score >= 80 ? '#10b981' : o.score >= 65 ? '#f59e0b' : '#ef4444',
-                        }}>
-                          {formatNumber(o.score)}/{formatNumber(100)}
-                        </span>
-                      </td>
-                      <td>
-                        <span style={{
-                          fontWeight: 700, fontSize: '0.78rem',
-                          color: o.trend.startsWith('+') ? '#10b981' : o.trend.startsWith('-') ? '#ef4444' : 'var(--text-3)',
-                        }}>
-                          {o.trend.startsWith('+') ? '↑' : o.trend.startsWith('-') ? '↓' : '→'} {formatNumber(o.trend)}
-                        </span>
-                      </td>
-                      <td className="muted small">{formatNumber(o.decisions)} {isNe ? 'निर्णय' : 'decisions'}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+        <div className="card">
+          <div className="card-head" style={{ flexWrap: 'wrap', gap: 8 }}>
+            <div>
+              <span className="card-title">{isNe ? '🏛️ पदाधिकारी तथा समाचार उल्लेख' : '🏛️ Officials & Live News Mentions'}</span>
+              <div style={{ fontSize: '0.68rem', color: 'var(--text-4)', marginTop: 2 }}>
+                {isNe
+                  ? 'प्रत्यक्ष उल्लेख संख्या हाल लोड भएका समाचारबाट गणना गरिएको हो। सन्दर्भ सूचकाङ्क आधारभूत मूल्य हो।'
+                  : 'Mention counts are computed live from loaded Nepal articles. Reference Index is a static baseline.'}
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              <input
+                className="story-search-input"
+                style={{ width: 170 }}
+                value={offSearch}
+                onChange={(e) => setOffSearch(e.target.value)}
+                placeholder={isNe ? 'नाम खोज्नुहोस्…' : 'Search official…'}
+              />
+              <select value={offGroup} onChange={(e) => setOffGroup(e.target.value)} className="story-select">
+                <option value="all">{isNe ? 'सबै समूह' : 'All officials'}</option>
+                <option value="cabinet">{isNe ? 'मन्त्रिपरिषद्' : 'Cabinet'}</option>
+                <option value="constitutional">{isNe ? 'संवैधानिक / राष्ट्र प्रमुख' : 'Constitutional & State'}</option>
+              </select>
+              <select value={offSort} onChange={(e) => setOffSort(e.target.value)} className="story-select">
+                <option value="mentions">{isNe ? 'क्रम: समाचार उल्लेख' : 'Sort: Mentions'}</option>
+                <option value="index">{isNe ? 'क्रम: सन्दर्भ सूचकाङ्क' : 'Sort: Ref Index'}</option>
+                <option value="name">{isNe ? 'क्रम: नाम' : 'Sort: Name'}</option>
+              </select>
+            </div>
           </div>
-          <div className="card">
-            <div className="card-head"><span className="card-title">{isNe ? '⚖️ संवैधानिक तथा राष्ट्र प्रमुखहरू' : '⚖️ Constitutional & State Heads'}</span></div>
+          <div style={{ overflowX: 'auto' }}>
             <table className="tbl">
               <thead>
                 <tr>
                   <th>{isNe ? 'पदाधिकारी' : 'Official'}</th>
                   <th>{isNe ? 'जिम्मेवारी' : 'Role'}</th>
-                  <th>{isNe ? 'अङ्क' : 'Score'}</th>
-                  <th>{isNe ? 'प्रवृत्ति' : 'Trend'}</th>
-                  <th>{isNe ? 'निर्णय' : 'Decisions'}</th>
+                  <th>{isNe ? 'प्रत्यक्ष उल्लेख' : 'Live Mentions'}</th>
+                  <th>{isNe ? 'सन्दर्भ सूचकाङ्क' : 'Ref Index'}</th>
+                  <th>{isNe ? 'पछिल्लो समाचार' : 'Latest Headline'}</th>
                 </tr>
               </thead>
               <tbody>
-                {OFFICIALS.filter((o) => o.type !== 'Cabinet').map((o, i) => {
-                  const neOff = isNe ? OFFICIALS_NE[o.name] : null;
+                {officialRows.map((o) => {
+                  const latest = o.latestArticle ? localizeArticle(o.latestArticle) : null;
                   return (
-                    <tr key={i}>
-                      <td style={{ fontWeight: 700 }}>{neOff?.name || o.name}</td>
-                      <td className="muted small">{neOff?.role || o.role}</td>
+                    <tr key={o.name}>
+                      <td style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{o.dispName}</td>
+                      <td className="muted small">{o.dispRole}</td>
                       <td>
-                        <span style={{
-                          fontWeight: 800, fontFamily: 'var(--mono)',
-                          color: o.score >= 80 ? '#10b981' : o.score >= 65 ? '#f59e0b' : '#ef4444',
-                        }}>
-                          {formatNumber(o.score)}/{formatNumber(100)}
+                        <span className={`badge ${o.mentions > 0 ? 'badge-green' : ''}`} style={o.mentions === 0 ? { background: 'var(--bg-raised)', color: 'var(--text-4)' } : undefined}>
+                          {formatNumber(o.mentions)}
                         </span>
                       </td>
                       <td>
-                        <span style={{
-                          fontWeight: 700, fontSize: '0.78rem',
-                          color: o.trend.startsWith('+') ? '#10b981' : o.trend.startsWith('-') ? '#ef4444' : 'var(--text-3)',
-                        }}>
-                          {o.trend.startsWith('+') ? '↑' : o.trend.startsWith('-') ? '↓' : '→'} {formatNumber(o.trend)}
+                        <span style={{ fontWeight: 700, fontFamily: 'var(--mono)', color: 'var(--text-2)' }}>
+                          {formatNumber(o.index)}/{formatNumber(100)}
                         </span>
                       </td>
-                      <td className="muted small">{formatNumber(o.decisions)} {isNe ? 'निर्णय' : 'decisions'}</td>
+                      <td style={{ minWidth: 220 }}>
+                        {latest ? (
+                          <a href={latest.link || '#'} target="_blank" rel="noopener noreferrer" style={{ fontSize: '0.72rem', color: 'var(--royal-light)', textDecoration: 'none' }}>
+                            {latest.title.length > 62 ? `${latest.title.slice(0, 62)}…` : latest.title}
+                          </a>
+                        ) : (
+                          <span className="muted smaller">—</span>
+                        )}
+                      </td>
                     </tr>
                   );
                 })}
@@ -734,40 +944,33 @@ export function AnalyticsPage({ articles = [], feedStatus = {} }) {
 
       {tab === 'sources' && (
         <div className="card">
-          <div className="card-head">
+          <div className="card-head" style={{ flexWrap: 'wrap', gap: 8 }}>
             <span className="card-title">
-              {isNe ? `📡 सबै समाचार स्रोतहरू (${formatNumber(RSS_FEEDS.length)} कुल)` : `📡 All Feed Sources (${RSS_FEEDS.length} total)`}
+              {isNe ? `📡 सबै समाचार स्रोतहरू (${formatNumber(sourceRows.length)}/${formatNumber(RSS_FEEDS.length)})` : `📡 All Feed Sources (${sourceRows.length}/${RSS_FEEDS.length})`}
             </span>
-            <div style={{ display: 'flex', gap: 6 }}>
-              {[
-                { l: isNe ? 'मिडिया' : 'Media', c: '#1a6aff' },
-                { l: isNe ? 'सरकारी' : 'Govt', c: '#DC143C' },
-                { l: isNe ? 'अन्तर्राष्ट्रिय' : 'Intl', c: '#7c3aed' },
-              ].map((pill, i) => (
-                <span key={i} style={{ fontSize: '0.65rem', fontWeight: 700, padding: '2px 8px', borderRadius: 10, background: `${pill.c}12`, color: pill.c, border: `1px solid ${pill.c}30` }}>
-                  {pill.l}
-                </span>
-              ))}
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              <input
+                className="story-search-input"
+                style={{ width: 170 }}
+                value={srcSearch}
+                onChange={(e) => setSrcSearch(e.target.value)}
+                placeholder={isNe ? 'स्रोत खोज्नुहोस्…' : 'Search source…'}
+              />
+              <select value={srcType} onChange={(e) => setSrcType(e.target.value)} className="story-select">
+                <option value="all">{isNe ? 'सबै प्रकार' : 'All types'}</option>
+                {Object.keys(sourceMetrics.byType).map((type) => (
+                  <option key={type} value={type}>{activeFeedTypes[type]?.label || type}</option>
+                ))}
+              </select>
+              <select value={srcHealth} onChange={(e) => setSrcHealth(e.target.value)} className="story-select">
+                <option value="all">{isNe ? 'सबै स्थिति' : 'All status'}</option>
+                <option value="live">{isNe ? 'सक्रिय' : 'Live'}</option>
+                <option value="failed">{isNe ? 'असफल' : 'Failed'}</option>
+                <option value="pending">{isNe ? 'प्रतीक्षारत' : 'Pending'}</option>
+              </select>
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
-            {Object.entries(sourceMetrics.byType).map(([type, count]) => (
-              <div
-                key={type}
-                style={{
-                  padding: '6px 10px', borderRadius: 10,
-                  background: `${activeFeedTypes[type]?.color || '#64748b'}15`,
-                  border: `1px solid ${activeFeedTypes[type]?.color || '#64748b'}30`,
-                  fontSize: '0.68rem', fontWeight: 700, color: activeFeedTypes[type]?.color || '#64748b',
-                }}
-              >
-                {activeFeedTypes[type]?.icon || '📰'} {activeFeedTypes[type]?.label || type}: {formatNumber(count)}
-              </div>
-            ))}
-            <div style={{ marginLeft: 'auto', fontSize: '0.7rem', color: 'var(--text-4)' }}>
-              {isNe ? `फेसबुक आबद्ध: ${formatNumber(sourceMetrics.facebookLinked)}` : `Facebook-linked: ${sourceMetrics.facebookLinked}`}
-            </div>
-          </div>
+
           <div style={{ overflowX: 'auto' }}>
             <table className="tbl">
               <thead>
@@ -777,26 +980,24 @@ export function AnalyticsPage({ articles = [], feedStatus = {} }) {
                   <th>{isNe ? 'प्रकार' : 'Type'}</th>
                   <th>{isNe ? 'स्थिति' : 'Status'}</th>
                   <th>{isNe ? 'लेख' : 'Articles'}</th>
-                  <th>{isNe ? 'सामाजिक' : 'Social'}</th>
                   <th>{isNe ? 'प्रदेश' : 'Province'}</th>
                 </tr>
               </thead>
               <tbody>
-                {RSS_FEEDS.map((f, i) => {
-                  const s = feedStatus[f.id];
-                  const count = articles.filter((a) => a.source === f.name).length;
+                {sourceRows.map(({ feed: f, s, count }, i) => {
                   const typeColors = { media: '#1a6aff', govt: '#DC143C', intl: '#7c3aed', regional: '#d97706', tv: '#ef4444' };
                   const typeIcons = { media: '📰', govt: '🏛️', intl: '🌐', regional: '📍', tv: '📺' };
                   return (
-                    <tr key={i}>
+                    <tr key={f.id || i}>
                       <td className="muted smaller mono">{formatNumber(i + 1)}</td>
-                      <td style={{ fontWeight: 600, maxWidth: 200 }}>{localizeSourceName(f.name, effectiveLang)}</td>
+                      <td style={{ fontWeight: 600, maxWidth: 220 }}>{localizeSourceName(f.name, effectiveLang)}</td>
                       <td>
                         <span style={{
                           fontSize: '0.62rem', fontWeight: 700, padding: '2px 7px', borderRadius: 8,
                           background: `${typeColors[f.type] || '#666'}15`,
                           color: typeColors[f.type] || '#666',
                           border: `1px solid ${typeColors[f.type] || '#666'}30`,
+                          whiteSpace: 'nowrap',
                         }}>
                           {typeIcons[f.type] || '📰'} {activeFeedTypes[f.type]?.label || f.type}
                         </span>
@@ -811,9 +1012,8 @@ export function AnalyticsPage({ articles = [], feedStatus = {} }) {
                         )}
                       </td>
                       <td>
-                        <span style={{ fontWeight: 700, color: count > 0 ? '#059669' : '#9ca3af' }}>{formatNumber(count)}</span>
+                        <span style={{ fontWeight: 700, color: count > 0 ? '#10b981' : 'var(--text-4)' }}>{formatNumber(count)}</span>
                       </td>
-                      <td className="muted small">{f.fb ? (isNe ? 'फेसबुक' : 'Facebook') : '—'}</td>
                       <td className="muted small">{localizeProvince(f.province || 'National', effectiveLang)}</td>
                     </tr>
                   );
