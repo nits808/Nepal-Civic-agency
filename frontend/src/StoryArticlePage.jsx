@@ -69,6 +69,18 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
   const [copiedLink, setCopiedLink] = useState(false);
   const [aiSummary, setAiSummary] = useState(null);
   const [summaryExpanded, setSummaryExpanded] = useState(false);
+  const [readProgress, setReadProgress] = useState(0);
+
+  useEffect(() => {
+    const onScroll = () => {
+      const doc = document.documentElement;
+      const total = Math.max(1, doc.scrollHeight - doc.clientHeight);
+      setReadProgress(Math.min(100, Math.max(0, Math.round((window.scrollY / total) * 100))));
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [storyId]);
 
   useEffect(() => {
     const onHash = () => {
@@ -242,6 +254,7 @@ export function StoryArticlePage({ articles = [], loading, setPage }) {
 
   return (
     <div className={`page st-page ${isNe ? 'lang-ne' : 'lang-en'}`}>
+      <div className="st-read-progress no-print" style={{ width: `${readProgress}%` }} aria-hidden="true" />
       <div className="st-layout">
         <article className="st-article">
           <nav className="st-breadcrumb no-print" aria-label={isNe ? 'ब्रेडक्रम्ब' : 'Breadcrumb'}>

@@ -70,16 +70,22 @@ const NAV_ITEMS = [
   { id: 'chat', icon: '🤖' },
 ];
 
-// Compact bottom-bar items (mobile)
+// Compact 5-tab bottom bar (mobile) — thumb-friendly >= 48px tap targets
 const MOBILE_NAV_ITEMS = [
-  { id: 'front', icon: '🏠' },
-  { id: 'dashboard', icon: '📊' },
-  { id: 'map', icon: '🗺️' },
-  { id: 'projects', icon: '🏗️' },
-  { id: 'analytics', icon: '📈' },
-  { id: 'sentiment', icon: '🧠' },
-  { id: 'chat', icon: '🤖' },
+  { id: 'front' },
+  { id: 'analytics' },
+  { id: 'map' },
+  { id: 'chat' },
 ];
+
+function MobileNavIcon({ id }) {
+  const props = { width: 19, height: 19, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true };
+  if (id === 'front') return <svg {...props}><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" /></svg>;
+  if (id === 'analytics') return <svg {...props}><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2" /><path d="M18 14h-8" /><path d="M15 18h-5" /><path d="M10 6h8v4h-8V6Z" /></svg>;
+  if (id === 'map') return <svg {...props}><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21" /><line x1="9" y1="3" x2="9" y2="18" /><line x1="15" y1="6" x2="15" y2="21" /></svg>;
+  if (id === 'chat') return <svg {...props}><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>;
+  return <svg {...props}><line x1="4" y1="6" x2="20" y2="6" /><line x1="4" y1="12" x2="20" y2="12" /><line x1="4" y1="18" x2="20" y2="18" /></svg>;
+}
 
 function getInitialTheme() {
   try { const s = localStorage.getItem('ncig-theme'); if (s) return s; } catch (_) {}
@@ -400,13 +406,23 @@ export default function App() {
           {MOBILE_NAV_ITEMS.map((n) => (
             <button
               key={n.id}
+              type="button"
               className={`mobile-nav-btn ${page === n.id ? 'active' : ''}`}
               onClick={() => navigate(n.id)}
             >
-              <span className="mobile-nav-icon">{n.icon}</span>
+              <span className="mobile-nav-icon"><MobileNavIcon id={n.id} /></span>
               <span className="mobile-nav-label">{t(`mobileNav.${n.id}`)}</span>
             </button>
           ))}
+          <button
+            type="button"
+            className={`mobile-nav-btn ${mobileMenuOpen ? 'active' : ''}`}
+            onClick={openMobileMenu}
+            aria-label={t('mobileNav.more')}
+          >
+            <span className="mobile-nav-icon"><MobileNavIcon id="more" /></span>
+            <span className="mobile-nav-label">{t('mobileNav.more')}</span>
+          </button>
         </div>
       </nav>
 

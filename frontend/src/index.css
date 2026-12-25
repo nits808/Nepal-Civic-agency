@@ -3,37 +3,37 @@
    Theme: Adaptive — Light + Dark mode via [data-theme]
    ════════════════════════════════════════════════════════════ */
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;0,6..72,700;0,6..72,800;1,6..72,400&family=Noto+Sans+Devanagari:wght@400;500;600;700;800&family=Noto+Serif+Devanagari:wght@500;600;700;800&display=swap');
+/* Fonts loaded once via frontend/index.html to avoid render-blocking @import waterfall */
 
 :root {
-  /* Nepal flag colors — unchanged in both themes */
-  --crimson:       #DC143C;
-  --crimson-dark:  #A50E2B;
-  --crimson-light: #ff4d6d;
+  /* Nepal flag colors — authoritative, restrained */
+  --crimson:       #c8102e;
+  --crimson-dark:  #9b0c24;
+  --crimson-light: #e63956;
   --royal:         #003893;
   --royal-mid:     #0044bb;
-  --royal-light:   #1a6aff;
-  --accent:        #DC143C;
+  --royal-light:   #1d4ed8;
+  --accent:        #c8102e;
 
-  /* Light mode surfaces (default) */
-  --bg-base:    #f5f6fa;
+  /* Light mode — Warm Broadsheet Paper (FT / Atlantic / Kathmandu Post feel) */
+  --bg-base:    #f7f4ee;
   --bg-surface: #ffffff;
-  --bg-raised:  #f0f1f7;
-  --bg-hover:   #e8eaf4;
+  --bg-raised:  #efeae0;
+  --bg-hover:   #e7e0d2;
   --bg-glass:   rgba(255,255,255,0.92);
   --bg-2:       #ffffff;
-  --bg-3:       #f0f1f7;
+  --bg-3:       #efeae0;
 
   /* Borders */
-  --border:     rgba(0,0,0,0.09);
-  --border-hi:  rgba(0,0,0,0.18);
-  --border-red: rgba(220,20,60,0.3);
+  --border:     rgba(20,23,31,0.10);
+  --border-hi:  rgba(20,23,31,0.20);
+  --border-red: rgba(200,16,46,0.28);
 
-  /* Text */
-  --text-1: #0f1117;
-  --text-2: #374151;
-  --text-3: #6b7280;
-  --text-4: #9ca3af;
+  /* Text (WCAG AA+ contrast) */
+  --text-1: #14171f;
+  --text-2: #363d4a;
+  --text-3: #596170;
+  --text-4: #6d7686;
 
   /* Category colors */
   --cat-disaster:      #e63946;
@@ -56,6 +56,7 @@
   --r-lg:      14px;
 
   --font: 'Inter', system-ui, sans-serif;
+  --font-serif: 'Newsreader', 'Noto Serif Devanagari', Georgia, serif;
   --mono: 'JetBrains Mono', monospace;
 
   --ease: cubic-bezier(0.4,0,0.2,1);
@@ -70,6 +71,7 @@
 
 html.lang-ne {
   --font: 'Noto Sans Devanagari', 'Inter', system-ui, sans-serif;
+  --font-serif: 'Noto Serif Devanagari', 'Newsreader', Georgia, serif;
 }
 
 html.lang-ne body {
@@ -82,24 +84,24 @@ html.lang-ne body {
   padding: 4px 9px;
 }
 
-/* ── DARK MODE ─────────────────────────────────────────────── */
+/* ── DARK MODE — Obsidian Intelligence (WCAG AA+ contrast) ── */
 [data-theme="dark"] {
-  --bg-base:    #0d1117;
-  --bg-surface: #161b22;
-  --bg-raised:  #1c2333;
-  --bg-hover:   #21262d;
-  --bg-glass:   rgba(22,27,34,0.95);
-  --bg-2:       #161b22;
-  --bg-3:       #1c2333;
+  --bg-base:    #0b0e14;
+  --bg-surface: #121722;
+  --bg-raised:  #1a2130;
+  --bg-hover:   #222b3d;
+  --bg-glass:   rgba(18,23,34,0.94);
+  --bg-2:       #121722;
+  --bg-3:       #1a2130;
 
-  --border:     rgba(255,255,255,0.08);
-  --border-hi:  rgba(255,255,255,0.16);
-  --border-red: rgba(220,20,60,0.35);
+  --border:     rgba(255,255,255,0.09);
+  --border-hi:  rgba(255,255,255,0.18);
+  --border-red: rgba(230,57,86,0.38);
 
-  --text-1: #e6edf3;
-  --text-2: #b1bac4;
-  --text-3: #8b949e;
-  --text-4: #484f58;
+  --text-1: #f1f5f9;
+  --text-2: #c5cedb;
+  --text-3: #96a2b5;
+  --text-4: #6c7a90;
 
   --shadow-sm:  0 1px 3px rgba(0,0,0,0.4),  0 1px 2px rgba(0,0,0,0.3);
   --shadow-md:  0 4px 12px rgba(0,0,0,0.5), 0 2px 4px rgba(0,0,0,0.3);
@@ -5772,4 +5774,106 @@ body::before {
   .ed-picker-list { max-height: 260px; }
   .ed-brief-grid { grid-template-columns: 1fr; }
 }
+
+/* ════════════════════════════════════════════════════════════
+   Editorial Broadsheet Redesign Layer (2026)
+   Serif headlines · smooth photo hover · crisp mobile 5-tab bar
+   ════════════════════════════════════════════════════════════ */
+.fb-post-card {
+  border-radius: 16px;
+  border-color: var(--border);
+  box-shadow: var(--shadow-sm);
+  transition: transform 200ms var(--ease), box-shadow 200ms var(--ease), border-color 200ms var(--ease);
+}
+.fb-post-card:hover {
+  border-color: var(--border-hi);
+  box-shadow: var(--shadow-md);
+}
+.fb-post-title {
+  font-family: var(--font-serif);
+  font-size: 1.24rem;
+  font-weight: 700;
+  line-height: 1.28;
+  letter-spacing: -0.012em;
+  color: var(--text-1);
+}
+html.lang-ne .fb-post-title {
+  font-family: var(--font-serif);
+  font-size: 1.22rem;
+  line-height: 1.42;
+}
+.fb-post-desc {
+  font-size: 0.94rem;
+  line-height: 1.62;
+  color: var(--text-2);
+}
+.fb-post-media-wrap {
+  overflow: hidden;
+}
+.fb-post-media {
+  transition: transform 420ms var(--ease);
+}
+.fb-post-card:hover .fb-post-media:not(.is-fallback) {
+  transform: scale(1.028);
+}
+.fb-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+  transition: color var(--fast), background var(--fast);
+}
+.fb-action-btn svg {
+  flex-shrink: 0;
+}
+.st-headline {
+  font-family: var(--font-serif);
+  letter-spacing: -0.018em;
+}
+.st-read-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--crimson), var(--royal-light));
+  z-index: 9999;
+  pointer-events: none;
+  transition: width 80ms linear;
+}
+.logo-title,
+.front-logo .logo-title {
+  font-family: var(--font-serif);
+  letter-spacing: -0.015em;
+}
+.mobile-nav-scroll {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  width: 100%;
+  overflow: visible;
+}
+.mobile-nav-btn {
+  min-width: 0;
+  min-height: 48px;
+  padding: 6px 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+.mobile-nav-btn svg {
+  width: 19px;
+  height: 19px;
+}
+.mobile-nav-label {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
 
