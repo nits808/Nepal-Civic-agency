@@ -341,9 +341,21 @@ function hydrateDbRow(row) {
   };
 }
 
+const STATS_CACHE_TTL_MS = 5 * 60 * 1000;
+const statsCache = new Map();
+
 async function queryFullCorpusStats(db, filters = {}) {
   const filterInfo = buildFilterSql(filters, 'a');
   const hasFilter = filterInfo.whereSql !== '1=1';
+  const tursoKey = process.env.TURSO_DATABASE_URL?.trim();
+  const cacheKey = tursoKey ? `${tursoKey}|${filterInfo.whereSql}|${filterInfo.args.join(',')}` : '';
+
+  if (cacheKey) {
+    const cached = statsCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < STATS_CACHE_TTL_MS) {
+      return cached.data;
+    }
+  }
 
   const queries = [
     db.execute('SELECT COUNT(*) AS total, MIN(date) AS oldest, MAX(date) AS newest FROM articles'),
@@ -379,7 +391,7 @@ async function queryFullCorpusStats(db, filters = {}) {
   const totalArticlesInDb = Number(overallRow.total || 0);
   const filteredTotal = hasFilter ? Number(results[4]?.rows?.[0]?.total || 0) : totalArticlesInDb;
 
-  return {
+  const data = {
     totalArticlesInDb,
     filteredTotal,
     oldestDate: overallRow.oldest || null,
@@ -388,6 +400,12 @@ async function queryFullCorpusStats(db, filters = {}) {
     byProvince,
     topSources,
   };
+
+  if (cacheKey && totalArticlesInDb > 0) {
+    if (statsCache.size > 40) statsCache.clear();
+    statsCache.set(cacheKey, { ts: Date.now(), data });
+  }
+  return data;
 }
 
 async function retrieveFromDatabase(db, { message, history, filters }) {
@@ -397,7 +415,6 @@ async function retrieveFromDatabase(db, { message, history, filters }) {
     // Non-fatal if DB doesn't support DDL
   }
 
-  const stats = await queryFullCorpusStats(db, filters);
   const groups = extractSearchGroups(message, history);
   const filterInfo = buildFilterSql(filters, 'a');
 
@@ -412,6 +429,7 @@ async function retrieveFromDatabase(db, { message, history, filters }) {
     const candidateRows = [];
 
     // Stage 1: Multi-token AND specificity (up to 80 rows)
+    let s1Count = 0;
     if (groups.length >= 2) {
       const topGroups = groups.slice(0, 4);
       const clauses = topGroups.map(g => buildGroupMatchClause(g, withTranslationJoin));
@@ -419,11 +437,13 @@ async function retrieveFromDatabase(db, { message, history, filters }) {
       const andArgs = clauses.flatMap(c => c.args);
       const stage1Sql = `SELECT ${selectCols} FROM articles a ${joinSql} WHERE (${filterInfo.whereSql}) AND (${andSql}) ORDER BY a.date DESC LIMIT 80`;
       const s1Res = await db.execute({ sql: stage1Sql, args: [...filterInfo.args, ...andArgs] });
-      candidateRows.push(...(s1Res?.rows || []));
+      const rows = s1Res?.rows || [];
+      s1Count = rows.length;
+      candidateRows.push(...rows);
     }
 
-    // Stage 2a: Broad OR recall (up to 120 rows)
-    if (groups.length >= 1) {
+    // Stage 2a: Broad OR recall (skip when Stage 1 already yielded >= 25 specific matches)
+    if (groups.length >= 1 && s1Count < 25) {
       const clauses = groups.map(g => buildGroupMatchClause(g, withTranslationJoin));
       const orSql = clauses.map(c => c.sql).join(' OR ');
       const orArgs = clauses.flatMap(c => c.args);
@@ -440,16 +460,20 @@ async function retrieveFromDatabase(db, { message, history, filters }) {
     return candidateRows;
   };
 
-  let rawCandidates = [];
-  try {
-    rawCandidates = await queryStage(true);
-  } catch (err) {
-    if (isMissingTranslationsTableError(err)) {
-      rawCandidates = await queryStage(false);
-    } else {
+  // Run corpus stats in parallel with article retrieval to save latency budget
+  const statsPromise = queryFullCorpusStats(db, filters);
+  const candidatesPromise = (async () => {
+    try {
+      return await queryStage(true);
+    } catch (err) {
+      if (isMissingTranslationsTableError(err)) {
+        return await queryStage(false);
+      }
       throw err;
     }
-  }
+  })();
+
+  const [stats, rawCandidates] = await Promise.all([statsPromise, candidatesPromise]);
 
   // Deduplicate by id
   const dedupedMap = new Map();

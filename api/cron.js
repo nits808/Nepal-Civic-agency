@@ -3,6 +3,33 @@ import { RSS_FEEDS } from '../frontend/src/config/feeds.js';
 import { normalizeProvinceName } from '../frontend/src/config/geography.js';
 import { getTursoClient } from './_lib/turso.js';
 import { safeFetch } from './_lib/safeFetch.js';
+import { timingSafeKeyEquals } from './_lib/editorSession.js';
+import { decodeHtmlEntities } from './_lib/articleText.js';
+
+const MAX_FEED_BYTES = 2 * 1024 * 1024;
+const MAX_DESC_CHARS = 600;
+const MAX_AGE_MS = 180 * 24 * 60 * 60 * 1000;
+const MAX_FUTURE_MS = 24 * 60 * 60 * 1000;
+const CRON_TIME_BUDGET_MS = 8500;
+
+function trimWordSafe(str, maxLen = MAX_DESC_CHARS) {
+  const clean = decodeHtmlEntities(String(str || '').replace(/<[^>]+>/g, ' '))
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (clean.length <= maxLen) return clean;
+  const sliced = clean.slice(0, maxLen);
+  const lastSpace = sliced.lastIndexOf(' ');
+  return (lastSpace > maxLen * 0.6 ? sliced.slice(0, lastSpace) : sliced).replace(/[,;:\-–—]+$/, '').trim();
+}
+
+function clampArticleDate(rawDate) {
+  const now = Date.now();
+  const parsed = rawDate ? new Date(rawDate) : null;
+  if (!parsed || Number.isNaN(parsed.getTime())) return new Date(now).toISOString();
+  const ms = parsed.getTime();
+  if (ms < now - MAX_AGE_MS || ms > now + MAX_FUTURE_MS) return new Date(now).toISOString();
+  return parsed.toISOString();
+}
 
 const KEYWORDS = {
   disaster:       ['flood','earthquake','landslide','disaster','fire','rescue','casualty','avalanche','storm','मृत्यु','बाढी','पहिरो','भूकम्प'],
@@ -56,12 +83,15 @@ function parseFeedXml(xml, feed) {
 
   for (const match of matches.slice(0, 20)) {
     const raw = match[0];
-    let title = extractTag(raw, 'title');
+    let title = decodeHtmlEntities(extractTag(raw, 'title').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
     if (!title || title.length < 5) continue;
 
-    let link = raw.match(/<link[^>]+href=["']([^"']+)["']/i)?.[1] ||
-               raw.match(/<link>([^<]+)<\/link>/i)?.[1] ||
-               extractTag(raw, 'link') || '';
+    let link = extractTag(raw, 'link') ||
+               raw.match(/<link[^>]+href=["']([^"']+)["']/i)?.[1] ||
+               raw.match(/<link>([^<]+)<\/link>/i)?.[1] || '';
+    // Prefer href attribute for Atom entries
+    const atomHref = raw.match(/<link[^>]+href=["']([^"']+)["']/i)?.[1];
+    if (atomHref) link = atomHref;
 
     let description = extractTag(raw, 'description') || extractTag(raw, 'summary') || '';
     let pubDate = extractTag(raw, 'pubDate') || extractTag(raw, 'published') || extractTag(raw, 'updated') || new Date().toISOString();
@@ -70,26 +100,21 @@ function parseFeedXml(xml, feed) {
                    raw.match(/media:thumbnail[^>]+url=["']([^"']+)["']/i)?.[1] ||
                    raw.match(/enclosure[^>]+url=["']([^"']+)["']/i)?.[1] ||
                    raw.match(/<img[^>]+src=["']([^"']+)["']/i)?.[1] || null;
+    if (imageUrl && !/^https?:\/\//i.test(imageUrl)) imageUrl = null;
 
     const hash = crypto.createHash('md5').update(link || title).digest('hex');
     const id = hash;
-    const fullText = `${title} ${description}`;
+    const cleanDesc = trimWordSafe(description, MAX_DESC_CHARS);
+    const fullText = `${title} ${cleanDesc}`;
     const category = classify(fullText);
     const province = detectProvince(fullText, feed.province || 'National');
-
-    let isoDate;
-    try {
-      const pd = new Date(pubDate);
-      isoDate = isNaN(pd.getTime()) ? new Date().toISOString() : pd.toISOString();
-    } catch {
-      isoDate = new Date().toISOString();
-    }
+    const isoDate = clampArticleDate(pubDate);
 
     items.push({
       id,
       title,
       link,
-      description: description.replace(/<[^>]+>/g, '').slice(0, 300),
+      description: cleanDesc,
       category,
       district: feed.forceDistrict || 'Kathmandu',
       province,
@@ -114,7 +139,11 @@ async function fetchFeed(feed) {
       signal: AbortSignal.timeout(3500)
     });
     if (!res.ok) return { ok: false, items: [], error: `HTTP ${res.status}` };
-    const xml = await res.text();
+    const ab = await res.arrayBuffer();
+    if (ab.byteLength > MAX_FEED_BYTES) {
+      return { ok: false, items: [], error: 'Feed response too large' };
+    }
+    const xml = Buffer.from(ab).toString('utf8');
     const items = parseFeedXml(xml, feed);
     return { ok: true, items, error: null };
   } catch (e) {
@@ -123,13 +152,14 @@ async function fetchFeed(feed) {
 }
 
 export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-
-  const cronSecret = process.env.CRON_SECRET;
-  const authHeader = req.headers?.authorization || '';
-  if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
+  const cronSecret = process.env.CRON_SECRET?.trim() || '';
+  const authHeader = String(req.headers?.authorization || '');
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!cronSecret || !timingSafeKeyEquals(bearer, cronSecret)) {
     return res.status(401).json({ ok: false, error: 'Unauthorized' });
   }
+
+  const deadline = Date.now() + CRON_TIME_BUDGET_MS;
 
   try {
     const client = getTursoClient();
@@ -154,10 +184,13 @@ export default async function handler(req, res) {
 
     let totalParsed = 0;
     let totalInserted = 0;
+    let feedsCrawled = 0;
 
     const BATCH_SIZE = 16;
     for (let i = 0; i < allFeeds.length; i += BATCH_SIZE) {
+      if (Date.now() >= deadline) break;
       const chunk = allFeeds.slice(i, i + BATCH_SIZE);
+      feedsCrawled += chunk.length;
       const results = await Promise.all(chunk.map(async (f) => ({ feed: f, ...(await fetchFeed(f)) })));
       const articles = results.flatMap(r => r.items);
       totalParsed += articles.length;
@@ -206,12 +239,13 @@ export default async function handler(req, res) {
     return res.status(200).json({
       ok: true,
       timestamp: new Date().toISOString(),
-      feedsCrawled: allFeeds.length,
+      feedsCrawled,
+      totalFeeds: allFeeds.length,
       articlesParsed: totalParsed,
       newArticlesArchived: totalInserted
     });
   } catch (err) {
     console.error('Cron error:', err);
-    return res.status(500).json({ error: err.message });
+    return res.status(500).json({ ok: false, error: 'Cron ingestion failed' });
   }
 }

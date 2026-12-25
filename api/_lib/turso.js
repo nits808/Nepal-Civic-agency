@@ -29,31 +29,33 @@ export async function ensureSchema(client) {
   schemaPromise = (async () => {
     await client.execute(`
       CREATE TABLE IF NOT EXISTS articles (
-        id          TEXT PRIMARY KEY,
-        title       TEXT NOT NULL,
-        link        TEXT,
-        description TEXT,
-        category    TEXT DEFAULT 'politics',
-        district    TEXT DEFAULT 'Kathmandu',
-        province    TEXT DEFAULT 'Bagmati',
-        date        TEXT,
-        source      TEXT,
-        feed_id     TEXT,
-        feed_type   TEXT DEFAULT 'media',
-        image_url   TEXT,
-        og_image    TEXT,
-        fetched_at  TEXT DEFAULT (datetime('now'))
+        id             TEXT PRIMARY KEY,
+        title          TEXT NOT NULL,
+        link           TEXT,
+        description    TEXT,
+        category       TEXT DEFAULT 'politics',
+        district       TEXT DEFAULT 'Kathmandu',
+        province       TEXT DEFAULT 'Bagmati',
+        date           TEXT,
+        time_ago       TEXT,
+        source         TEXT,
+        feed_id        TEXT,
+        feed_type      TEXT DEFAULT 'media',
+        image_url      TEXT,
+        has_real_image INTEGER DEFAULT 0,
+        og_image       TEXT,
+        fetched_at     INTEGER NOT NULL DEFAULT (unixepoch())
       )
     `);
     await client.execute(`
       CREATE TABLE IF NOT EXISTS feed_status (
-        feed_id    TEXT PRIMARY KEY,
-        name       TEXT,
-        type       TEXT,
-        ok         INTEGER DEFAULT 0,
-        count      INTEGER DEFAULT 0,
-        last_fetch TEXT DEFAULT (datetime('now')),
-        error      TEXT
+        feed_id       TEXT PRIMARY KEY,
+        feed_name     TEXT,
+        feed_type     TEXT,
+        ok            INTEGER DEFAULT 0,
+        article_count INTEGER DEFAULT 0,
+        last_fetched  TEXT,
+        error_msg     TEXT
       )
     `);
     await client.execute(`
@@ -72,8 +74,9 @@ export async function ensureSchema(client) {
       )
     `);
     await client.execute('CREATE INDEX IF NOT EXISTS idx_articles_date ON articles(date DESC)');
-    await client.execute('CREATE INDEX IF NOT EXISTS idx_articles_cat ON articles(category)');
-    await client.execute('CREATE INDEX IF NOT EXISTS idx_articles_prov ON articles(province)');
+    await client.execute('CREATE INDEX IF NOT EXISTS idx_articles_category ON articles(category)');
+    await client.execute('CREATE INDEX IF NOT EXISTS idx_articles_province ON articles(province)');
+    await client.execute('CREATE INDEX IF NOT EXISTS idx_articles_source ON articles(source)');
   })().catch((err) => {
     schemaPromise = null;
     throw err;

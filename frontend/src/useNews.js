@@ -354,18 +354,25 @@ export function useNews() {
         commitArticles(Array.isArray(cached.articles) ? cached.articles : []);
         setFeedStatus(cached.feedStatus || {});
         setLoading(false);
-        const health = await checkBackendHealth();
-        if (health.ok && mountedRef.current) {
-          const { articles: arts, feedStatus: fs } = await fetchFromBackend();
-          if (mountedRef.current && arts.length > 0) {
-            const merged = mergeArticles(articlesRef.current, arts);
-            commitArticles(merged);
-            setFeedStatus(prev => ({ ...prev, ...fs }));
-            setLastUpdated(new Date());
-            writeCache(merged, fs, 'backend');
-            enhanceImages(merged);
+        try {
+          const health = await checkBackendHealth();
+          if (health.ok && mountedRef.current) {
+            const { articles: arts, feedStatus: fs } = await fetchFromBackend();
+            if (mountedRef.current && arts.length > 0) {
+              const merged = mergeArticles(articlesRef.current, arts);
+              commitArticles(merged);
+              setFeedStatus(prev => ({ ...prev, ...fs }));
+              setBackendOnline(true);
+              setLastUpdated(new Date());
+              writeCache(merged, fs, 'backend');
+              enhanceImages(merged);
+            }
+            if (health.wsEnabled) connectWS();
+          } else if (mountedRef.current) {
+            setBackendOnline(false);
           }
-          if (health.wsEnabled) connectWebSocket();
+        } catch {
+          if (mountedRef.current) setBackendOnline(false);
         }
         setIsRefreshing(false);
         inFlightRef.current = false;

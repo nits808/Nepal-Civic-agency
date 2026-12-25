@@ -167,23 +167,56 @@ export function parseRSSText(xmlText, feed) {
         imageUrl = null;
       }
 
-      // Pub date
+      // Pub date (clamp corrupt/ancient/future RSS dates)
       const pub = extractTag(raw, 'pubDate') ||
                   extractTag(raw, 'published') ||
                   extractTag(raw, 'updated') || '';
 
+      const MAX_AGE_MS = 180 * 24 * 60 * 60 * 1000;
+      const MAX_FUTURE_MS = 24 * 60 * 60 * 1000;
+      const nowMs = Date.now();
       let date;
       try {
         const pd = new Date(pub.trim());
-        date = isNaN(pd.getTime()) ? new Date().toISOString() : pd.toISOString();
-      } catch { date = new Date().toISOString(); }
+        const ms = pd.getTime();
+        date = (Number.isNaN(ms) || ms < nowMs - MAX_AGE_MS || ms > nowMs + MAX_FUTURE_MS)
+          ? new Date(nowMs).toISOString()
+          : pd.toISOString();
+      } catch {
+        date = new Date(nowMs).toISOString();
+      }
 
-      const desc = stripCDATA(rawDesc)
-        .replace(/<[^>]*>/g, '')
-        .replace(/&[a-z#0-9]+;/gi, ' ')
+      const NAMED_ENT = {
+        amp: '&', lt: '<', gt: '>', quot: '"', apos: "'",
+        rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“',
+        ndash: '–', mdash: '—', hellip: '…', nbsp: ' ',
+      };
+      const rawCleanDesc = stripCDATA(rawDesc)
+        .replace(/<[^>]*>/g, ' ')
+        .replace(/&(#x?[0-9a-fA-F]+|[a-zA-Z]+);/g, (m, code) => {
+          if (code.startsWith('#x') || code.startsWith('#X')) {
+            const cp = parseInt(code.slice(2), 16);
+            return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : ' ';
+          }
+          if (code.startsWith('#')) {
+            const cp = parseInt(code.slice(1), 10);
+            return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : ' ';
+          }
+          return NAMED_ENT[code.toLowerCase()] ?? ' ';
+        })
+        .replace(/(?<!&)#(39|34|38|60|62|160|8211|8212|8216|8217|8220|8221|8230);/g, (_, num) => {
+          const cp = parseInt(num, 10);
+          return Number.isFinite(cp) ? String.fromCodePoint(cp) : ' ';
+        })
         .replace(/\s+/g, ' ')
-        .trim()
-        .slice(0, 300);
+        .trim();
+
+      let desc = rawCleanDesc;
+      if (desc.length > 600) {
+        const sliced = desc.slice(0, 600);
+        const lastSpace = sliced.lastIndexOf(' ');
+        desc = (lastSpace > 360 ? sliced.slice(0, lastSpace) : sliced).replace(/[,;:\-–—]+$/, '').trim();
+      }
 
       const combined = title + ' ' + desc;
       const cat = classify(combined);
