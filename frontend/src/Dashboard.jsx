@@ -133,9 +133,9 @@ function TTip({ active, payload }) {
   const p = payload[0];
   const label = p.payload?.displayName || p.name || p.payload?.name;
   return (
-    <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 8, padding: '8px 12px', fontSize: 12, boxShadow: '0 2px 8px rgba(0,0,0,0.08)' }}>
-      <div style={{ color: '#111827', fontWeight: 700 }}>{label}</div>
-      <div style={{ color: '#6b7280' }}>{formatNumber(p.value)} {isNe ? 'लेख' : 'articles'}</div>
+    <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 8, padding: '8px 12px', fontSize: 12, boxShadow: 'var(--shadow-md)' }}>
+      <div style={{ color: 'var(--text-1)', fontWeight: 700 }}>{label}</div>
+      <div style={{ color: 'var(--text-3)' }}>{formatNumber(p.value)} {isNe ? 'लेख' : 'articles'}</div>
     </div>
   );
 }

@@ -391,7 +391,10 @@ export default function App() {
           <span className="hamburger-bar" />
           <span className="hamburger-bar" />
         </button>
-        <span className="mobile-topbar-title">🇳🇵 {t('brandShort')}</span>
+        <span className="mobile-topbar-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <img src="/nepal-flag.svg" alt="" style={{ height: 18, width: 'auto', flexShrink: 0 }} />
+          <span>{t('brandShort')}</span>
+        </span>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 4, alignItems: 'center' }}>
           {page !== 'editor' && <LanguageToggle compact />}
           <button className="topbar-icon-btn" onClick={() => setCmdOpen(true)} title={isNe ? 'खोज्नुहोस्' : 'Search'}>🔍</button>

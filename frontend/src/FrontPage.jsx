@@ -117,7 +117,7 @@ export default function FrontPage({ articles = [], loading, setPage, backendOnli
   );
 
   const disasterAlerts = useMemo(
-    () => articles.filter((a) => a.category === 'disaster').slice(0, 4).map((a) => ({
+    () => articles.filter((a) => a.category === 'disaster' && !isInternationalArticle(a)).slice(0, 4).map((a) => ({
       raw: a,
       localized: localizeArticle(a),
     })),

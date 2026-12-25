@@ -271,7 +271,7 @@ export function MapPage({ articles = [] }) {
               style={{
                 fontSize: '0.7rem', padding: '5px 12px', border: 'none', cursor: 'pointer',
                 borderRadius: 6, fontWeight: 700, fontFamily: 'var(--font)',
-                background: svgMode === m.id ? 'var(--text-1)' : 'transparent',
+                background: svgMode === m.id ? 'var(--royal)' : 'transparent',
                 color: svgMode === m.id ? '#fff' : 'var(--text-3)',
                 transition: 'all 0.2s',
               }}
@@ -302,13 +302,13 @@ export function MapPage({ articles = [] }) {
       <div className="map-layout">
         <div className="map-panel" style={{ display: 'flex', flexDirection: 'column' }}>
           {(svgMode === 'province' || svgMode === 'district') ? (
-            <div style={{ flex: 1, position: 'relative', minHeight: 460, overflow: 'hidden' }}>
+            <div className="map-svg-box" style={{ flex: 1, position: 'relative', minHeight: 420, overflow: 'hidden', background: 'var(--bg-raised)' }}>
               <svg
                 width="100%"
                 height="100%"
                 viewBox={NEPAL_MAP_VIEWBOX}
                 preserveAspectRatio="xMidYMid meet"
-                style={{ display: 'block', background: 'linear-gradient(160deg,#e8effe 0%,#f0f5ff 100%)' }}
+                style={{ display: 'block', background: 'var(--bg-raised)' }}
               >
                 <defs>
                   <filter id="provglow">
@@ -574,7 +574,7 @@ export function MapPage({ articles = [] }) {
 
               <div style={{
                 position: 'absolute', bottom: 0, left: 0, right: 0,
-                background: 'rgba(255,255,255,0.92)', backdropFilter: 'blur(8px)',
+                background: 'var(--bg-glass)', backdropFilter: 'blur(8px)',
                 display: 'flex', flexWrap: 'wrap', gap: 8, padding: '7px 14px',
                 borderTop: '1px solid rgba(0,0,0,0.06)',
               }}>
@@ -853,7 +853,7 @@ export function MapPage({ articles = [] }) {
 
       <style>{`
         .ncig-tip {
-          background: rgba(255,255,255,0.97) !important;
+          background: var(--bg-surface) !important;
           border: 1px solid rgba(0,0,0,0.08) !important;
           border-radius: 8px !important;
           box-shadow: 0 4px 20px rgba(0,0,0,0.14) !important;
@@ -863,7 +863,7 @@ export function MapPage({ articles = [] }) {
         }
         .ncig-tip::before { display: none !important; }
         .leaflet-control-zoom a {
-          background: rgba(255,255,255,0.95) !important;
+          background: var(--bg-glass) !important;
           border: 1px solid rgba(0,0,0,0.1) !important;
           color: #1e293b !important;
           font-weight: 700 !important;
