@@ -53,16 +53,16 @@ function readCache() {
   try {
     const raw = localStorage.getItem(CACHE_KEY);
     if (!raw) return null;
-    const { ts, articles, feedStatus, source } = JSON.parse(raw);
+    const { ts, articles, feedStatus, archiveStats, source } = JSON.parse(raw);
     if (Date.now() - ts > CACHE_TTL) return null;
-    return { articles, feedStatus, source };
+    return { articles, feedStatus, archiveStats: archiveStats || null, source };
   } catch { return null; }
 }
 
-function writeCache(articles, feedStatus, source = 'backend') {
+function writeCache(articles, feedStatus, source = 'backend', archiveStats = null) {
   try {
     localStorage.setItem(CACHE_KEY, JSON.stringify({
-      ts: Date.now(), articles: articles.slice(0, 1000), feedStatus, source,
+      ts: Date.now(), articles: articles.slice(0, 1000), feedStatus, archiveStats, source,
     }));
   } catch { /* quota */ }
 }
@@ -114,7 +114,11 @@ async function fetchFromBackend() {
     }
     feedStatus = map;
   }
-  return { articles: Array.isArray(data.articles) ? data.articles : [], feedStatus };
+  return {
+    articles: Array.isArray(data.articles) ? data.articles : [],
+    feedStatus,
+    archiveStats: data.archiveStats && typeof data.archiveStats.total === 'number' ? data.archiveStats : null,
+  };
 }
 
 // -- Fallback: client-side RSS fetch -------------------------
@@ -153,6 +157,7 @@ export function useNews() {
   const [loading,        setLoading]        = useState(true);
   const [isRefreshing,   setIsRefreshing]   = useState(false);
   const [feedStatus,     setFeedStatus]     = useState({});
+  const [archiveStats,   setArchiveStats]   = useState(null);
   const [lastUpdated,    setLastUpdated]    = useState(null);
   const [progress,       setProgress]       = useState({ done: 0, total: RSS_FEEDS.length });
   const [backendOnline,  setBackendOnline]  = useState(false);
@@ -268,13 +273,14 @@ export function useNews() {
             toastTimerRef.current = setTimeout(() => {
               if (mountedRef.current) setNewArticleToast(null);
             }, 6000);
-            fetchFromBackend().then(({ articles, feedStatus }) => {
+            fetchFromBackend().then(({ articles, feedStatus, archiveStats: nextStats }) => {
               if (!mountedRef.current) return;
               const merged = mergeArticles(articlesRef.current, articles);
               commitArticles(merged);
               setFeedStatus(feedStatus);
+              if (nextStats) setArchiveStats(nextStats);
               setLastUpdated(new Date());
-              writeCache(merged, feedStatus);
+              writeCache(merged, feedStatus, 'backend', nextStats);
               enhanceImages(merged);
             }).catch(() => {});
           }
@@ -353,18 +359,20 @@ export function useNews() {
       if (cached && !isRefresh) {
         commitArticles(Array.isArray(cached.articles) ? cached.articles : []);
         setFeedStatus(cached.feedStatus || {});
+        if (cached.archiveStats) setArchiveStats(cached.archiveStats);
         setLoading(false);
         try {
           const health = await checkBackendHealth();
           if (health.ok && mountedRef.current) {
-            const { articles: arts, feedStatus: fs } = await fetchFromBackend();
+            const { articles: arts, feedStatus: fs, archiveStats: nextStats } = await fetchFromBackend();
             if (mountedRef.current && arts.length > 0) {
               const merged = mergeArticles(articlesRef.current, arts);
               commitArticles(merged);
               setFeedStatus(prev => ({ ...prev, ...fs }));
+              if (nextStats) setArchiveStats(nextStats);
               setBackendOnline(true);
               setLastUpdated(new Date());
-              writeCache(merged, fs, 'backend');
+              writeCache(merged, fs, 'backend', nextStats || cached.archiveStats || null);
               enhanceImages(merged);
             }
             if (health.wsEnabled) connectWS();
@@ -391,7 +399,7 @@ export function useNews() {
         ]);
         if (!mountedRef.current) return;
         wsEnabledRef.current = health.wsEnabled;
-        const { articles: apiArticles, feedStatus: apiStatus } = apiData;
+        const { articles: apiArticles, feedStatus: apiStatus, archiveStats: nextStats } = apiData;
         if (!apiArticles || apiArticles.length === 0) {
           throw new Error('No articles returned from API');
         }
@@ -400,11 +408,12 @@ export function useNews() {
           : dedup(apiArticles);
         commitArticles(merged);
         setFeedStatus(apiStatus);
+        if (nextStats) setArchiveStats(nextStats);
         setBackendOnline(true);
         setLastUpdated(new Date());
         const feedTotal = Object.keys(apiStatus).length || RSS_FEEDS.length;
         setProgress({ done: feedTotal, total: feedTotal });
-        writeCache(merged, apiStatus, 'backend');
+        writeCache(merged, apiStatus, 'backend', nextStats);
         connectWS();
         enhanceImages(merged);
       } catch (err) {
@@ -442,7 +451,7 @@ export function useNews() {
   const totalFeeds     = statusValues.length || RSS_FEEDS.length;
 
   return {
-    articles, loading, isRefreshing, feedStatus, lastUpdated,
+    articles, archiveStats, loading, isRefreshing, feedStatus, lastUpdated,
     refetch: () => fetch_(true, { manual: true }),
     progress, connectedFeeds, govFeeds, mediaFeeds, intlFeeds,
     totalFeeds,

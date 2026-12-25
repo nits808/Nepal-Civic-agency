@@ -1,6 +1,39 @@
 import { getTursoClient } from './_lib/turso.js';
 import { mapArticleRow, isMissingTranslationsError } from './_lib/articleMapper.js';
 
+const ARCHIVE_STATS_TTL_MS = 5 * 60 * 1000;
+let archiveStatsCache = { ts: 0, url: '', data: null };
+
+async function getArchiveStats(db) {
+  const url = process.env.TURSO_DATABASE_URL?.trim() || '';
+  if (url && archiveStatsCache.url === url && archiveStatsCache.data && Date.now() - archiveStatsCache.ts < ARCHIVE_STATS_TTL_MS) {
+    return archiveStatsCache.data;
+  }
+  try {
+    const [totalRes, catRes, provRes] = await Promise.all([
+      db.execute('SELECT COUNT(*) AS total FROM articles'),
+      db.execute('SELECT category, COUNT(*) AS count FROM articles GROUP BY category'),
+      db.execute('SELECT province, COUNT(*) AS count FROM articles GROUP BY province'),
+    ]);
+    const total = Number(totalRes?.rows?.[0]?.total || 0);
+    const byCategory = {};
+    for (const r of (catRes?.rows || [])) {
+      if (r.category) byCategory[String(r.category)] = Number(r.count || 0);
+    }
+    const byProvince = {};
+    for (const r of (provRes?.rows || [])) {
+      if (r.province) byProvince[String(r.province)] = Number(r.count || 0);
+    }
+    const data = { total, byCategory, byProvince };
+    if (url && total > 0) {
+      archiveStatsCache = { ts: Date.now(), url, data };
+    }
+    return data;
+  } catch {
+    return null;
+  }
+}
+
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -117,9 +150,10 @@ export default async function handler(req, res) {
       }
     };
 
-    const [articlesRes, statusRes] = await Promise.all([
+    const [articlesRes, statusRes, archiveStats] = await Promise.all([
       fetchArticles(),
-      db.execute('SELECT * FROM feed_status ORDER BY feed_name')
+      db.execute('SELECT * FROM feed_status ORDER BY feed_name'),
+      getArchiveStats(db),
     ]);
 
     const now = Date.now();
@@ -145,6 +179,7 @@ export default async function handler(req, res) {
       articles: enriched,
       feedStatus: statusMap,
       total: enriched.length,
+      archiveStats: archiveStats || null,
       timestamp: new Date().toISOString()
     });
   } catch (err) {

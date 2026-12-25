@@ -129,7 +129,7 @@ export default function App() {
   } = useLanguage();
   const handledDeepLinkRef = useRef(null);
   const {
-    articles, loading, isRefreshing, feedStatus, lastUpdated, refetch,
+    articles, archiveStats, loading, isRefreshing, feedStatus, lastUpdated, refetch,
     progress, connectedFeeds, govFeeds, mediaFeeds, intlFeeds, totalFeeds,
     backendOnline, wsConnected, newArticleToast,
   } = useNews();
@@ -244,7 +244,7 @@ export default function App() {
 
   const renderPage = () => {
     switch (page) {
-      case 'dashboard': return <DashboardPage articles={articles} loading={loading} lastUpdated={lastUpdated} refetch={refetch} progress={progress} totalFeeds={totalFeeds} />;
+      case 'dashboard': return <DashboardPage articles={articles} archiveStats={archiveStats} loading={loading} lastUpdated={lastUpdated} refetch={refetch} progress={progress} totalFeeds={totalFeeds} />;
       case 'map':       return <MapPage articles={articles} />;
       case 'projects':  return <ProjectsPage articles={articles} />;
       case 'analytics': return <AnalyticsPage articles={articles} feedStatus={feedStatus} />;
@@ -253,7 +253,7 @@ export default function App() {
       case 'chat':      return <ChatPage articles={articles} />;
       case 'story':     return <StoryArticlePage articles={articles} loading={loading} setPage={navigate} />;
       case 'editor':    return <EditorWorkstationPage articles={articles} feedStatus={feedStatus} refetch={refetch} setPage={navigate} />;
-      default:          return <DashboardPage articles={articles} loading={loading} lastUpdated={lastUpdated} refetch={refetch} progress={progress} totalFeeds={totalFeeds} />;
+      default:          return <DashboardPage articles={articles} archiveStats={archiveStats} loading={loading} lastUpdated={lastUpdated} refetch={refetch} progress={progress} totalFeeds={totalFeeds} />;
     }
   };
 

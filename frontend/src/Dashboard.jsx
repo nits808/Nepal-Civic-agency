@@ -141,7 +141,7 @@ function TTip({ active, payload }) {
   );
 }
 
-function OverviewTab({ articles, loading, stats }) {
+function OverviewTab({ articles, loading, stats, totalArticlesCount, hasRealArchive }) {
   const { effectiveLang, isNe, formatNumber } = useLanguage();
 
   const catChartData = useMemo(
@@ -175,7 +175,9 @@ function OverviewTab({ articles, loading, stats }) {
         <div className="card">
           <div className="card-head">
             <span className="card-title">{isNe ? '📊 वर्गअनुसार समाचार विवरण' : '📊 Category Breakdown'}</span>
-            <span className="card-sub">{formatNumber(articles.length)} {isNe ? 'लेख' : 'articles'}</span>
+            <span className="card-sub">
+              {formatNumber(totalArticlesCount)} {isNe ? (hasRealArchive ? 'सङ्ग्रहित लेख' : 'लेख') : (hasRealArchive ? 'archived' : 'articles')}
+            </span>
           </div>
           {loading ? <div className="skel" style={{ height: 220 }} /> : (
             <ResponsiveContainer width="100%" height={220}>
@@ -197,7 +199,7 @@ function OverviewTab({ articles, loading, stats }) {
                   iconType="circle"
                   iconSize={9}
                   formatter={(v, entry) => (
-                    <span style={{ color: '#cbd5e1', fontSize: 11 }}>
+                    <span style={{ color: 'var(--text-2)', fontSize: 11 }}>
                       {entry?.payload?.displayName || localizeCategory(v, effectiveLang)}
                     </span>
                   )}
@@ -237,7 +239,10 @@ function OverviewTab({ articles, loading, stats }) {
         <div className="card-head">
           <span className="card-title">{isNe ? '📡 स्रोत प्रदर्शन' : '📡 Source Performance'}</span>
           <span className="card-sub">
-            {formatNumber(Object.keys(stats.bySrc).length)} {isNe ? 'सक्रिय स्रोत' : 'active sources'}
+            {formatNumber(Object.keys(stats.bySrc).length)}{' '}
+            {hasRealArchive
+              ? (isNe ? `सक्रिय स्रोत (पछिल्ला ${formatNumber(articles.length)})` : `active sources (latest ${articles.length.toLocaleString()})`)
+              : (isNe ? 'सक्रिय स्रोत' : 'active sources')}
           </span>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -255,7 +260,7 @@ function OverviewTab({ articles, loading, stats }) {
                   transition: 'width 1.2s',
                 }} />
               </div>
-              <span style={{ fontSize: '0.72rem', color: 'var(--text-1)', fontWeight: 700, width: 28, textAlign: 'right' }}>
+              <span style={{ fontSize: '0.72rem', color: 'var(--text-1)', fontWeight: 700, minWidth: 36, textAlign: 'right' }}>
                 {formatNumber(count)}
               </span>
             </div>
@@ -526,19 +531,24 @@ const TAB_IDS = [
   { id: 'law', icon: '⚖️' },
 ];
 
-export function Dashboard({ articles, loading, lastUpdated, refetch }) {
+export function Dashboard({ articles = [], archiveStats = null, loading, lastUpdated, refetch }) {
   const { effectiveLang, isNe, formatNumber, formatTime, localizeArticle, t } = useLanguage();
   const [activeTab, setActiveTab] = useState('overview');
   const [search, setSearch] = useState('');
   const [dismissed, setDismissed] = useState(false);
 
+  const hasRealArchive = Boolean(archiveStats?.total > 0);
+  const totalArticlesCount = hasRealArchive ? archiveStats.total : articles.length;
+
   const stats = useMemo(() => {
-    const byCat = {}, byProv = {}, bySrc = {};
+    const byCatLive = {}, byProvLive = {}, bySrc = {};
     articles.forEach((a) => {
-      byCat[a.category] = (byCat[a.category] || 0) + 1;
-      byProv[a.province] = (byProv[a.province] || 0) + 1;
+      byCatLive[a.category] = (byCatLive[a.category] || 0) + 1;
+      byProvLive[a.province] = (byProvLive[a.province] || 0) + 1;
       bySrc[a.source] = (bySrc[a.source] || 0) + 1;
     });
+    const byCat = hasRealArchive && archiveStats.byCategory ? archiveStats.byCategory : byCatLive;
+    const byProv = hasRealArchive && archiveStats.byProvince ? archiveStats.byProvince : byProvLive;
     const catData = Object.entries(byCat)
       .map(([name, value]) => ({ name, value, color: CAT_COLORS[name] || '#64748b' }))
       .sort((a, b) => b.value - a.value);
@@ -548,8 +558,11 @@ export function Dashboard({ articles, loading, lastUpdated, refetch }) {
       value: byProv[p.name] || 0,
       fill: p.color,
     }));
-    return { byCat, byProv, bySrc, catData, provData };
-  }, [articles]);
+    const provincialCount = Object.entries(byProv)
+      .filter(([k]) => k && k !== 'National' && k !== 'International')
+      .reduce((sum, [, v]) => sum + Number(v || 0), 0);
+    return { byCat, byProv, bySrc, catData, provData, provincialCount };
+  }, [articles, archiveStats, hasRealArchive]);
 
   const disasterArticles = articles.filter((a) => a.category === 'disaster' && !isInternationalArticle(a));
   const topDisaster = disasterArticles[0] ? localizeArticle(disasterArticles[0]) : null;
@@ -570,94 +583,90 @@ export function Dashboard({ articles, loading, lastUpdated, refetch }) {
       <div className="stats-row">
         <StatCard
           icon="📰"
-          value={loading ? '…' : formatNumber(articles.length)}
+          value={loading ? '…' : formatNumber(totalArticlesCount)}
           label={isNe ? 'कुल लेखहरू' : 'Total Articles'}
-          sub={isNe ? 'प्रत्यक्ष फिड' : 'Live feeds'}
+          sub={hasRealArchive
+            ? (isNe ? `पूर्ण सङ्ग्रह · ${formatNumber(articles.length)} प्रत्यक्ष` : `Full archive · ${articles.length.toLocaleString()} live`)
+            : (isNe ? 'प्रत्यक्ष फिड' : 'Live feeds')}
         />
         <StatCard
           icon="🚨"
           value={loading ? '…' : formatNumber(stats.byCat.disaster || 0)}
           label={localizeCategory('disaster', effectiveLang)}
-          sub={isNe ? 'स्वचालित पहिचान' : 'Auto-detected'}
+          sub={hasRealArchive ? (isNe ? 'कुल सङ्ग्रह' : 'Archive total') : (isNe ? 'स्वचालित पहिचान' : 'Auto-detected')}
           color="#ef4444"
         />
         <StatCard
           icon="🏛️"
           value={loading ? '…' : formatNumber(stats.byCat.politics || 0)}
           label={localizeCategory('politics', effectiveLang)}
-          sub={isNe ? 'निगरानीमा' : 'Tracked'}
+          sub={hasRealArchive ? (isNe ? 'कुल सङ्ग्रह' : 'Archive total') : (isNe ? 'निगरानीमा' : 'Tracked')}
           color="#3b82f6"
         />
         <StatCard
           icon="💰"
           value={loading ? '…' : formatNumber(stats.byCat.economy || 0)}
           label={localizeCategory('economy', effectiveLang)}
-          sub={isNe ? 'विश्लेषित' : 'Analyzed'}
+          sub={hasRealArchive ? (isNe ? 'कुल सङ्ग्रह' : 'Archive total') : (isNe ? 'विश्लेषित' : 'Analyzed')}
           color="#f59e0b"
         />
         <StatCard
           icon="🏥"
           value={loading ? '…' : formatNumber(stats.byCat.health || 0)}
           label={localizeCategory('health', effectiveLang)}
-          sub={isNe ? 'अनुगमन' : 'Monitored'}
+          sub={hasRealArchive ? (isNe ? 'कुल सङ्ग्रह' : 'Archive total') : (isNe ? 'अनुगमन' : 'Monitored')}
           color="#ec4899"
         />
         <StatCard
           icon="🏗️"
           value={loading ? '…' : formatNumber(stats.byCat.infrastructure || 0)}
           label={localizeCategory('infrastructure', effectiveLang)}
-          sub={isNe ? 'निगरानीमा' : 'Tracked'}
+          sub={hasRealArchive ? (isNe ? 'कुल सङ्ग्रह' : 'Archive total') : (isNe ? 'निगरानीमा' : 'Tracked')}
           color="#8b5cf6"
         />
       </div>
 
-      <div style={{ overflowX: 'auto', paddingBottom: 4, marginBottom: 16 }}>
-        <div style={{ display: 'flex', gap: 2, padding: 3, background: 'var(--bg-raised)', borderRadius: 'var(--r)', border: '1px solid var(--border)', width: 'max-content', minWidth: '100%' }}>
-          {TAB_IDS.map((tabItem) => {
-            const count = tabItem.id === 'provincial'
-              ? articles.filter((a) => a.province && a.province !== 'National' && a.province !== 'International').length
-              : tabItem.id !== 'overview' && tabItem.id !== 'all' ? stats.byCat[tabItem.id] : null;
-            const isActive = activeTab === tabItem.id;
-            const tColor = tabItem.id === 'provincial' ? '#f59e0b' : (CAT_COLORS[tabItem.id] || 'var(--royal)');
-            const label = localizeCategory(tabItem.id, effectiveLang);
-            return (
-              <button
-                key={tabItem.id}
-                onClick={() => handleTab(tabItem.id)}
-                style={{
-                  display: 'flex', alignItems: 'center', gap: 5,
-                  padding: '7px 13px', borderRadius: 7, border: 'none',
-                  background: isActive ? tColor : 'none',
-                  color: isActive ? 'white' : 'var(--text-3)',
-                  fontSize: '0.78rem', fontWeight: 600, fontFamily: 'var(--font)',
-                  cursor: 'pointer', whiteSpace: 'nowrap', transition: 'all 0.14s',
-                  boxShadow: isActive ? `0 2px 10px ${tColor}66` : 'none',
-                }}
-              >
-                {tabItem.icon} {label}
-                {count ? (
-                  <span style={{
-                    background: isActive ? 'rgba(255,255,255,0.25)' : `${tColor}22`,
-                    color: isActive ? 'white' : tColor,
-                    fontSize: '0.6rem', fontWeight: 800,
-                    padding: '1px 5px', borderRadius: 8, minWidth: 16, textAlign: 'center',
-                  }}>
-                    {formatNumber(count)}
-                  </span>
-                ) : null}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      <nav className="dash-tabs-bar" aria-label={isNe ? 'ड्यासबोर्ड वर्गहरू' : 'Dashboard categories'}>
+        {TAB_IDS.map((tabItem) => {
+          const count = tabItem.id === 'overview'
+            ? null
+            : tabItem.id === 'all'
+              ? totalArticlesCount
+              : tabItem.id === 'provincial'
+                ? stats.provincialCount
+                : (stats.byCat[tabItem.id] || 0);
+          const isActive = activeTab === tabItem.id;
+          const tColor = tabItem.id === 'provincial' ? '#f59e0b' : (CAT_COLORS[tabItem.id] || 'var(--royal)');
+          const label = localizeCategory(tabItem.id, effectiveLang);
+          return (
+            <button
+              key={tabItem.id}
+              type="button"
+              className={`dash-tab-pill${isActive ? ' active' : ''}`}
+              style={{ '--tab-clr': tColor }}
+              onClick={() => handleTab(tabItem.id)}
+            >
+              <span className="dash-tab-dot" aria-hidden="true" />
+              <span>{label}</span>
+              {count > 0 && (
+                <span className="dash-tab-count">{formatNumber(count)}</span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
         <div style={{ fontSize: '0.78rem', color: 'var(--text-4)' }}>
           {loading
             ? (isNe ? '⏳ प्रत्यक्ष समाचार तानिँदैछ…' : '⏳ Fetching live news...')
-            : (isNe
-                ? `✅ ${formatNumber(Object.keys(stats.bySrc).length)} स्रोतबाट ${formatNumber(articles.length)} लेख लोड भयो`
-                : `✅ ${articles.length} articles loaded from ${Object.keys(stats.bySrc).length} sources`)}
+            : hasRealArchive
+              ? (isNe
+                  ? `✅ कुल ${formatNumber(totalArticlesCount)} सङ्ग्रहित लेखमध्ये पछिल्ला ${formatNumber(articles.length)} प्रत्यक्ष · ${formatNumber(Object.keys(stats.bySrc).length)} स्रोत`
+                  : `✅ Showing latest ${articles.length.toLocaleString()} of ${totalArticlesCount.toLocaleString()} archived articles · ${Object.keys(stats.bySrc).length} live sources`)
+              : (isNe
+                  ? `✅ ${formatNumber(Object.keys(stats.bySrc).length)} स्रोतबाट ${formatNumber(articles.length)} लेख लोड भयो`
+                  : `✅ ${articles.length} articles loaded from ${Object.keys(stats.bySrc).length} sources`)}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           {lastUpdated && (
@@ -670,7 +679,7 @@ export function Dashboard({ articles, loading, lastUpdated, refetch }) {
             style={{
               padding: '5px 13px', borderRadius: 6, fontSize: '0.72rem', fontWeight: 700,
               background: 'rgba(59,130,246,0.12)', border: '1px solid rgba(59,130,246,0.3)',
-              color: '#60a5fa', cursor: 'pointer',
+              color: 'var(--royal-light)', cursor: 'pointer',
             }}
           >
             🔄 {t('refresh')}
@@ -679,7 +688,15 @@ export function Dashboard({ articles, loading, lastUpdated, refetch }) {
       </div>
 
       {activeTab === 'overview'
-        ? <OverviewTab articles={articles} loading={loading} stats={stats} />
+        ? (
+          <OverviewTab
+            articles={articles}
+            loading={loading}
+            stats={stats}
+            totalArticlesCount={totalArticlesCount}
+            hasRealArchive={hasRealArchive}
+          />
+        )
         : (
           <CategoryNewsTab
             key={activeTab}

@@ -6189,6 +6189,79 @@ html.lang-ne .fb-post-title {
   }
 }
 
+/* ── Modern Editorial Dashboard Pill Tabs ───────────────────── */
+.dash-tabs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 6px 0;
+}
+.dash-tab-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-2);
+  font-family: var(--font);
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color var(--fast), background var(--fast), color var(--fast), box-shadow var(--fast);
+}
+.dash-tab-pill:hover {
+  border-color: var(--border-hi);
+  background: var(--bg-raised);
+  color: var(--text-1);
+}
+.dash-tab-pill.active {
+  background: var(--tab-clr, var(--royal));
+  border-color: var(--tab-clr, var(--royal));
+  color: #ffffff;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.14);
+}
+.dash-tab-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--tab-clr, var(--royal));
+  flex-shrink: 0;
+}
+.dash-tab-pill.active .dash-tab-dot {
+  background: #ffffff;
+}
+.dash-tab-count {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bg-raised);
+  color: var(--text-3);
+}
+.dash-tab-pill.active .dash-tab-count {
+  background: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+}
+@media (max-width: 768px) {
+  .dash-tabs-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 4px 2px 8px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .dash-tabs-bar::-webkit-scrollbar { display: none; }
+  .dash-tab-pill {
+    flex-shrink: 0;
+    padding: 7px 12px;
+    font-size: 0.78rem;
+  }
+}
+
 /* ── Narrow phones (<= 430px) ───────────────────────────────── */
 @media (max-width: 430px) {
   .fb-lbl-full { display: none; }
