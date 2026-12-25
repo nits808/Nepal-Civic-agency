@@ -8,7 +8,7 @@ const BREAKING_KEYWORDS = [
   'blast', 'explosion', 'arrested', 'breaking', 'urgent', 'alert', 'emergency',
   'disaster', 'rescue', 'missing', 'collapsed', 'avalanche', 'cyclone', 'storm',
   'shooting', 'attack', 'crisis', 'blackout', 'shutdown', 'protest', 'resign',
-  'impeach', 'suspend', 'ban', 'strike', 'riot', 'violence', 'rape', 'murder',
+  'impeach', 'suspend', 'banned', 'strike', 'riot', 'violence', 'rape', 'murder',
   'भूकम्प', 'बाढी', 'पहिरो', 'मृत्यु', 'आगलागी', 'विस्फोट', 'पक्राउ', 'आपतकालीन',
 ];
 
@@ -18,14 +18,21 @@ const URGENT_KEYWORDS = [
   'भूकम्प', 'बाढी', 'पहिरो', 'मृत्यु', 'आगलागी', 'विस्फोट',
 ];
 
+function escapeRe(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+const BREAKING_RES = BREAKING_KEYWORDS.map((kw) => new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(kw)}(?![\\p{L}\\p{N}])`, 'iu'));
+const URGENT_RES = URGENT_KEYWORDS.map((kw) => new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(kw)}(?![\\p{L}\\p{N}])`, 'iu'));
+
 function isBreaking(article) {
-  const text = `${article.title || ''} ${article.description || ''}`.toLowerCase();
-  return BREAKING_KEYWORDS.some((kw) => text.includes(kw));
+  const text = `${article.title || ''} ${article.description || ''}`;
+  return BREAKING_RES.some((re) => re.test(text));
 }
 
 function isUrgent(article) {
-  const text = `${article.title || ''} ${article.description || ''}`.toLowerCase();
-  return URGENT_KEYWORDS.some((kw) => text.includes(kw));
+  const text = `${article.title || ''} ${article.description || ''}`;
+  return URGENT_RES.some((re) => re.test(text));
 }
 
 function TickerItem({ article, rawArticle, onClick, isDuplicate = false, effectiveLang, t }) {

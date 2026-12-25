@@ -10,6 +10,7 @@ import {
   localizeSourceInitials,
   localizeSourceName,
 } from './i18n/translator.js';
+import { isInternationalArticle } from './utils/articleFilters.js';
 
 function readTime(text) {
   const words = (text || '').trim().split(/\s+/).filter(Boolean).length;
@@ -242,10 +243,10 @@ function OverviewTab({ articles, loading, stats }) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {Object.entries(stats.bySrc).sort((a, b) => b[1] - a[1]).map(([src, count], i) => (
             <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <div style={{ fontSize: '0.75rem', color: '#94a3b8', width: 140, flexShrink: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-2)', width: 140, flexShrink: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {localizeSourceName(src, effectiveLang)}
               </div>
-              <div style={{ flex: 1, height: 7, background: '#1e2a3a', borderRadius: 4, overflow: 'hidden' }}>
+              <div style={{ flex: 1, height: 7, background: 'var(--bg-raised)', borderRadius: 4, overflow: 'hidden' }}>
                 <div style={{
                   width: `${(count / Math.max(...Object.values(stats.bySrc))) * 100}%`,
                   height: '100%',
@@ -254,7 +255,7 @@ function OverviewTab({ articles, loading, stats }) {
                   transition: 'width 1.2s',
                 }} />
               </div>
-              <span style={{ fontSize: '0.72rem', color: '#f1f5f9', fontWeight: 700, width: 28, textAlign: 'right' }}>
+              <span style={{ fontSize: '0.72rem', color: 'var(--text-1)', fontWeight: 700, width: 28, textAlign: 'right' }}>
                 {formatNumber(count)}
               </span>
             </div>
@@ -550,7 +551,7 @@ export function Dashboard({ articles, loading, lastUpdated, refetch }) {
     return { byCat, byProv, bySrc, catData, provData };
   }, [articles]);
 
-  const disasterArticles = articles.filter((a) => a.category === 'disaster');
+  const disasterArticles = articles.filter((a) => a.category === 'disaster' && !isInternationalArticle(a));
   const topDisaster = disasterArticles[0] ? localizeArticle(disasterArticles[0]) : null;
 
   const handleTab = (id) => { setActiveTab(id); setSearch(''); };

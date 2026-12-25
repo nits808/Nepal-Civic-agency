@@ -19,6 +19,7 @@ import {
   localizeProvince,
 } from './i18n/translator.js';
 import { toDevanagariDigits } from './i18n/formatters.js';
+import { isInternationalArticle } from './utils/articleFilters.js';
 
 const STATUSES = ['all', 'operating', 'construction', 'planning', 'ongoing', 'stalled'];
 
@@ -33,29 +34,95 @@ function getStatusMeta(isNe) {
 }
 
 const PROJECT_STOPWORDS = new Set([
-  'nepal', 'project', 'hydropower', 'highway', 'road', 'international', 'airport',
-  'national', 'development', 'expansion', 'upgrade', 'phase', 'corridor', 'upper',
-  'lower', 'east', 'west', 'north', 'south',
+  'nepal', 'nepali', 'project', 'projects', 'hydropower', 'hydro', 'highway', 'road', 'roads',
+  'international', 'airport', 'national', 'development', 'expansion', 'upgrade', 'upgrading',
+  'phase', 'corridor', 'upper', 'lower', 'east', 'west', 'north', 'south', 'central', 'eastern',
+  'western', 'northern', 'southern', 'valley', 'kathmandu', 'water', 'supply', 'sanitation',
+  'urban', 'rural', 'climate', 'resilience', 'resilient', 'green', 'inclusive', 'power', 'energy',
+  'transmission', 'distribution', 'line', 'lines', 'bridge', 'bridges', 'digital', 'health',
+  'education', 'finance', 'financial', 'growth', 'support', 'strengthening', 'building',
+  'accelerating', 'transforming', 'improving', 'improvement', 'first', 'second', 'third',
+  'fourth', 'additional', 'financing', 'sector', 'program', 'programme', 'system', 'systems',
+  'service', 'services', 'management', 'infrastructure', 'sustainable', 'economic', 'recovery',
+  'disaster', 'emergency', 'response', 'food', 'security', 'agriculture', 'agricultural',
+  'tourism', 'trade', 'forest', 'forestry', 'clean', 'cooking', 'quality', 'higher', 'school',
+  'schools', 'hospital', 'hospitals', 'municipal', 'federal', 'provincial', 'local', 'governance',
+  'modernization', 'connectivity', 'network', 'grid', 'river', 'basin', 'expressway', 'railway',
+  'rail', 'tunnel', 'metro', 'ring', 'fast', 'track', 'postal', 'irrigation', 'drainage',
+  'housing', 'reconstruction', 'rehabilitation', 'social', 'protection', 'jobs', 'employment',
+  'skills', 'youth', 'women', 'micro', 'small', 'medium', 'enterprise', 'credit', 'fund',
+  'grant', 'loan', 'initiative', 'integrated', 'strategic', 'regional', 'cross', 'border',
+  'public', 'private', 'reform', 'policy', 'capacity', 'data', 'center', 'centre', 'park',
+  'plan', 'study', 'feasibility', 'construction', 'maintenance', 'management', 'station',
+  'plant', 'substation', 'facility', 'facilities', 'with', 'from', 'that', 'this', 'into',
 ]);
 
+function escapeRegExp(s) {
+  return String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function makeWordRegex(term) {
+  return new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(term)}(?![\\p{L}\\p{N}])`, 'iu');
+}
+
 function matchProjectArticles(project, articles = []) {
-  if (!Array.isArray(articles) || articles.length === 0) return [];
-  const nameTokens = String(project.name || '')
+  if (!Array.isArray(articles) || articles.length === 0 || !project?.name) return [];
+
+  // Build distinctive tokens from the project name (drop generic World Bank / infra words)
+  const rawTokens = String(project.name || '')
     .toLowerCase()
     .split(/[^a-z0-9\u0900-\u097f]+/)
     .filter((w) => w.length >= 4 && !PROJECT_STOPWORDS.has(w));
-  if (nameTokens.length === 0) return [];
+  const uniqueTokens = [...new Set(rawTokens)];
+  if (uniqueTokens.length === 0) return [];
 
-  const matched = [];
+  const tokenMatchers = uniqueTokens.map((t) => ({ term: t, re: makeWordRegex(t) }));
+  // Check exact distinctive bigram when available (e.g. "budhi gandaki", "gautam buddha", "upper tamakoshi")
+  const minRequiredHits = uniqueTokens.length >= 2 ? 2 : 1;
+  const distLower = String(project.district || '').trim().toLowerCase();
+  const hasSpecificDistrict = distLower && distLower !== 'national' && distLower !== 'multiple' && distLower !== 'kathmandu' && distLower.length >= 4;
+  const distRe = hasSpecificDistrict ? makeWordRegex(distLower) : null;
+
+  const scored = [];
   for (const a of articles) {
-    const text = `${a.title || ''} ${a.description || ''}`.toLowerCase();
-    const hits = nameTokens.filter((t) => text.includes(t)).length;
-    if (hits >= Math.min(2, nameTokens.length) || (nameTokens.length >= 1 && nameTokens[0].length >= 7 && text.includes(nameTokens[0]))) {
-      matched.push(a);
+    if (!a || isInternationalArticle(a)) continue;
+    const title = String(a.title || '');
+    const desc = String(a.description || '');
+    const combined = `${title} ${desc}`;
+
+    let titleHits = 0;
+    let totalHits = 0;
+    let score = 0;
+    for (const { re } of tokenMatchers) {
+      if (re.test(title)) {
+        titleHits += 1;
+        totalHits += 1;
+        score += 4;
+      } else if (re.test(desc)) {
+        totalHits += 1;
+        score += 1.5;
+      }
     }
-    if (matched.length >= 3) break;
+
+    // Strict relevance gate:
+    // - If project has 2+ distinctive words: require at least 2 distinct token hits (or 1 title hit + specific district)
+    // - If project has only 1 distinctive word (e.g. "Melamchi", "Nagdhunga", "Nijgadh"): require it in the TITLE
+    const isStrongMatch = uniqueTokens.length >= 2
+      ? (totalHits >= minRequiredHits || (titleHits >= 1 && distRe && distRe.test(combined)))
+      : (titleHits >= 1 && uniqueTokens[0].length >= 5);
+
+    if (isStrongMatch && score >= 3) {
+      scored.push({ article: a, score });
+    }
   }
-  return matched;
+
+  return scored
+    .sort((x, y) => {
+      if (y.score !== x.score) return y.score - x.score;
+      return new Date(y.article.date || 0) - new Date(x.article.date || 0);
+    })
+    .slice(0, 3)
+    .map((x) => x.article);
 }
 
 function localizeProjectBudget(budget, isNe) {
@@ -477,7 +544,7 @@ export function ProjectsPage({ articles = [] }) {
                             target="_blank"
                             rel="noopener noreferrer"
                             onClick={(e) => e.stopPropagation()}
-                            style={{ color: '#3b82f6', textDecoration: 'none', fontWeight: 600 }}
+                            style={{ color: 'var(--royal-light)', textDecoration: 'none', fontWeight: 600 }}
                           >
                             {isNe ? 'आधिकारिक पृष्ठ ↗' : 'Official page ↗'}
                           </a>
@@ -522,7 +589,7 @@ export function ProjectsPage({ articles = [] }) {
                           target="_blank"
                           rel="noopener noreferrer"
                           onClick={(e) => e.stopPropagation()}
-                          style={{ display: 'block', fontSize: '0.72rem', color: '#3b82f6', marginBottom: 3, textDecoration: 'none' }}
+                          style={{ display: 'block', fontSize: '0.72rem', color: 'var(--royal-light)', marginBottom: 3, textDecoration: 'none' }}
                         >
                           {a.title} <span style={{ color: 'var(--text-3)' }}>· {a.source}</span>
                         </a>
