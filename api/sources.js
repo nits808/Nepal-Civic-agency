@@ -1,19 +1,60 @@
 import { getTursoClient } from './_lib/turso.js';
 import { safeFetch } from './_lib/safeFetch.js';
 import { isEditorAuthorized } from './_lib/editorSession.js';
+import { decodeHtmlEntities } from './_lib/articleText.js';
 import crypto from 'crypto';
+
+const MAX_RSS_BYTES = 2 * 1024 * 1024;
+const MAX_AGE_MS = 180 * 24 * 60 * 60 * 1000;
+const MAX_FUTURE_MS = 24 * 60 * 60 * 1000;
+
+const PROVINCE_DEFAULT_DISTRICT = {
+  'Province No. 1': 'Morang',
+  'Koshi': 'Morang',
+  'Madhesh': 'Dhanusha',
+  'Bagmati': 'Kathmandu',
+  'Gandaki': 'Kaski',
+  'Lumbini': 'Rupandehi',
+  'Karnali': 'Surkhet',
+  'Sudurpashchim': 'Kailali',
+  'National': 'Kathmandu',
+  'International': 'International',
+};
 
 function cleanText(str) {
   if (!str) return '';
-  return str.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
-            .replace(/<[^>]+>/g, '')
-            .replace(/&amp;/g, '&')
-            .replace(/&lt;/g, '<')
-            .replace(/&gt;/g, '>')
-            .replace(/&quot;/g, '"')
-            .replace(/&#39;/g, "'")
-            .replace(/&nbsp;/g, ' ')
-            .trim();
+  return decodeHtmlEntities(
+    String(str)
+      .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+      .replace(/<[^>]+>/g, ' ')
+  )
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function trimWordSafe(str, maxLen = 600) {
+  const clean = cleanText(str);
+  if (clean.length <= maxLen) return clean;
+  const sliced = clean.slice(0, maxLen);
+  const lastSpace = sliced.lastIndexOf(' ');
+  return (lastSpace > maxLen * 0.6 ? sliced.slice(0, lastSpace) : sliced).replace(/[,;:\-–—]+$/, '').trim();
+}
+
+function clampIsoDate(rawDate) {
+  const now = Date.now();
+  const pd = rawDate ? new Date(rawDate) : null;
+  if (!pd || Number.isNaN(pd.getTime())) return new Date(now).toISOString();
+  const ms = pd.getTime();
+  if (ms < now - MAX_AGE_MS || ms > now + MAX_FUTURE_MS) return new Date(now).toISOString();
+  return pd.toISOString();
+}
+
+function sanitizeImageUrl(url) {
+  if (!url || typeof url !== 'string') return null;
+  const trimmed = url.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return null;
+  if (/(pixel|spacer|1x1|blank|tracking)/i.test(trimmed)) return null;
+  return trimmed;
 }
 
 const KEYWORDS = {
@@ -59,7 +100,8 @@ export default async function handler(req, res) {
       const result = await db.execute("SELECT * FROM sources WHERE status = 'active' ORDER BY tier ASC, name ASC");
       return res.status(200).json({ sources: result.rows, total: result.rows.length });
     } catch (err) {
-      return res.status(500).json({ error: err.message });
+      console.error('Sources GET error:', err);
+      return res.status(500).json({ error: 'Failed to load sources' });
     }
   }
 
@@ -185,9 +227,10 @@ export default async function handler(req, res) {
             'Accept': 'application/rss+xml, application/xml, text/xml, */*'
           },
           signal: AbortSignal.timeout(8000)
-        });
-        const xml = await feedRes.text();
-        const items = xml.match(/<item[\s\S]*?<\/item>/gi) || xml.match(/<entry[\s\S]*?<\/entry>/gi) || [];
+        }, { maxRedirects: 3, maxBytes: MAX_RSS_BYTES });
+        const feedAb = await feedRes.arrayBuffer();
+        const xml = feedAb.byteLength <= MAX_RSS_BYTES ? Buffer.from(feedAb).toString('utf8') : '';
+        const items = xml ? (xml.match(/<item[\s\S]*?<\/item>/gi) || xml.match(/<entry[\s\S]*?<\/entry>/gi) || []) : [];
 
         for (const raw of items.slice(0, 30)) {
           const titleM = raw.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
@@ -197,20 +240,9 @@ export default async function handler(req, res) {
 
           let title = cleanText(titleM ? titleM[1] : '');
           let link = cleanText(linkM ? (linkM[1] || linkM[2]) : '');
-          let desc = cleanText(descM ? descM[1] : '');
+          let desc = trimWordSafe(descM ? descM[1] : '', 600);
           let rawDate = dateM ? dateM[1].trim() : '';
-
-          let isoDate;
-          try {
-            const pd = rawDate ? new Date(rawDate) : new Date();
-            isoDate = isNaN(pd.getTime()) ? new Date().toISOString() : pd.toISOString();
-          } catch {
-            isoDate = new Date().toISOString();
-          }
-
-          // Strip HTML & Google News redirect artifacts
-          title = title.replace(/<[^>]+>/g, '').trim();
-          desc = desc.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim();
+          const isoDate = clampIsoDate(rawDate);
 
           if (!desc || desc === sourceName || desc.includes('news.google.com') || desc.length < 15) {
             const cleanT = title.split(' - ')[0].trim();
@@ -219,12 +251,13 @@ export default async function handler(req, res) {
 
           if (!title || !link) continue;
 
-          // Extract image
+          // Extract and validate image URL
           let imageUrl = null;
           const thumbM = raw.match(/media:thumbnail[^>]+url=["']([^"']+)["']/i) ||
+                         raw.match(/media:content[^>]+url=["']([^"']+)["']/i) ||
                          raw.match(/<enclosure[^>]+url=["']([^"']+)["']/i) ||
                          raw.match(/<img[^>]+src=["']([^"']+)["']/i);
-          if (thumbM) imageUrl = thumbM[1];
+          if (thumbM) imageUrl = sanitizeImageUrl(thumbM[1]);
           if (!imageUrl && link.includes('youtube.com/watch')) {
             const ytId = link.match(/v=([a-zA-Z0-9_-]+)/)?.[1];
             if (ytId) imageUrl = `https://img.youtube.com/vi/${ytId}/hqdefault.jpg`;
@@ -233,6 +266,7 @@ export default async function handler(req, res) {
           const articleId = crypto.createHash('md5').update(link || title).digest('hex');
           const category = classify(`${title} ${desc}`);
           const timeAgo = getTimeAgo(isoDate);
+          const defaultDistrict = PROVINCE_DEFAULT_DISTRICT[province] || 'Kathmandu';
 
           await db.execute({
             sql: `INSERT INTO articles (
@@ -247,7 +281,7 @@ export default async function handler(req, res) {
               date = excluded.date,
               time_ago = excluded.time_ago`,
             args: [
-              articleId, title, link, desc, category, 'Kathmandu', province || 'National',
+              articleId, title, link, desc, category, defaultDistrict, province || 'National',
               isoDate, timeAgo, sourceName, detectedType || 'media', imageUrl, imageUrl ? 1 : 0, imageUrl, Math.floor(Date.now() / 1000)
             ]
           });
@@ -264,7 +298,8 @@ export default async function handler(req, res) {
         ingestedCount
       });
     } catch (err) {
-      return res.status(500).json({ error: err.message });
+      console.error('Sources POST error:', err);
+      return res.status(500).json({ error: 'Failed to add source' });
     }
   }
 
@@ -279,13 +314,17 @@ export default async function handler(req, res) {
       }
       const id = String(body?.id || req.query?.id || '').trim();
       if (!id) return res.status(400).json({ error: 'Source id required' });
-      await db.execute({
-        sql: "UPDATE sources SET status = 'archived' WHERE id = ?",
+      const delRes = await db.execute({
+        sql: "UPDATE sources SET status = 'archived' WHERE id = ? AND status != 'archived'",
         args: [id],
       });
+      if ((delRes?.rowsAffected || 0) === 0) {
+        return res.status(404).json({ error: 'Source not found' });
+      }
       return res.status(200).json({ ok: true, id });
     } catch (err) {
-      return res.status(500).json({ error: err.message });
+      console.error('Sources DELETE error:', err);
+      return res.status(500).json({ error: 'Failed to remove source' });
     }
   }
 

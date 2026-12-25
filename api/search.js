@@ -37,6 +37,7 @@ export default async function handler(req, res) {
       query: q,
     });
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Search failed' });
+    console.error('Search error:', err);
+    return res.status(500).json({ error: 'Search failed' });
   }
 }

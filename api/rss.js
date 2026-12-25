@@ -1,6 +1,7 @@
 import { safeFetch } from './_lib/safeFetch.js';
 import { resolveOgImage } from './_lib/ogImage.js';
 import { getTursoClient } from './_lib/turso.js';
+import { decodeHtmlEntities } from './_lib/articleText.js';
 
 function escapeHtmlAttr(str) {
   return String(str || '')
@@ -41,17 +42,18 @@ export default async function handler(req, res) {
         try {
           const db = getTursoClient();
           const result = await db.execute({
-            sql: 'SELECT title, description, image_url FROM articles WHERE id = ? LIMIT 1',
+            sql: 'SELECT title, description, image_url, og_image FROM articles WHERE id = ? LIMIT 1',
             args: [id],
           });
           const row = result?.rows?.[0];
           if (row) {
-            if (row.title) title = String(row.title).trim().slice(0, 200);
+            if (row.title) title = decodeHtmlEntities(String(row.title)).replace(/\s+/g, ' ').trim().slice(0, 200);
             if (row.description) {
-              description = String(row.description).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 260);
+              description = decodeHtmlEntities(String(row.description).replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim().slice(0, 260);
             }
-            if (row.image_url && /^https?:\/\//i.test(String(row.image_url))) {
-              image = String(row.image_url).trim();
+            const imgCandidate = row.og_image || row.image_url;
+            if (imgCandidate && /^https?:\/\//i.test(String(imgCandidate))) {
+              image = String(imgCandidate).trim();
             }
           }
         } catch {
@@ -84,7 +86,7 @@ export default async function handler(req, res) {
 <body style="font-family:system-ui,sans-serif;background:#0b1220;color:#e6edf3;padding:40px;text-align:center;">
   <p>Opening <strong>${safeTitle}</strong>…</p>
   <p><a href="${safeReader}" style="color:#60a5fa;">Continue to Nepal Civic Intelligence →</a></p>
-  <script>location.replace(${JSON.stringify(readerUrl)});</script>
+  <script>location.replace(${JSON.stringify(readerUrl).replace(/</g, '\\u003c')});</script>
 </body>
 </html>`;
       res.setHeader('Content-Type', 'text/html; charset=utf-8');

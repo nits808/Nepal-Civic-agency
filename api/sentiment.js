@@ -34,6 +34,7 @@ export default async function handler(req, res) {
     res.setHeader('Cache-Control', 'public, s-maxage=120, stale-while-revalidate=300');
     return res.status(200).json(report);
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Sentiment computation failed' });
+    console.error('Sentiment error:', err);
+    return res.status(500).json({ error: 'Sentiment computation failed' });
   }
 }

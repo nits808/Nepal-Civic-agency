@@ -1,7 +1,6 @@
 import React, { useMemo, useEffect, useState } from 'react';
 import { CAT_COLORS, FALLBACK_IMAGES } from './data.js';
 import { buildOriginalStoryArticle } from './utils/storySynthesisEngine.js';
-import { useEditorAuth } from './context/EditorAuthContext.jsx';
 import { useLanguage } from './context/LanguageContext.jsx';
 import { localizeArticle as locArticleHelper } from './i18n/translator.js';
 import { canLookupOgImage, getCachedOgImage, fetchOriginalArticleImage } from './utils/ogImageClient.js';
@@ -65,7 +64,6 @@ function safeExternalUrl(url) {
 }
 
 export function StoryArticlePage({ articles = [], loading, setPage }) {
-  const { isEditor } = useEditorAuth();
   const { effectiveLang, isNe, formatNumber, translationCache, enqueueTranslations, t } = useLanguage();
   const [storyId, setStoryId] = useState(readHashId);
   const [copiedLink, setCopiedLink] = useState(false);

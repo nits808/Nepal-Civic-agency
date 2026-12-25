@@ -279,7 +279,7 @@ export default function FrontPage({ articles = [], loading, setPage, backendOnli
               marginBottom: 12,
               padding: 6,
               borderRadius: 14,
-              background: 'var(--card-bg, var(--bg-2))',
+              background: 'var(--bg-surface)',
               border: '1px solid var(--border)',
             }}
           >

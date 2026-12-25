@@ -51,6 +51,7 @@ export default async function handler(req, res) {
       timestamp: new Date().toISOString(),
     });
   } catch (err) {
-    return res.status(500).json({ error: err?.message || 'Clustering failed' });
+    console.error('Clusters error:', err);
+    return res.status(500).json({ error: 'Clustering failed' });
   }
 }
