@@ -29,10 +29,24 @@ jobs:
             exit 1
           fi
 
-      - name: Syntax & Import Checks (Backend)
+      - name: Syntax & Import Checks (Backend + Serverless API)
         run: |
           node --check backend/server.js
           node --check backend/db.js
+          node --check backend/parser.js
+          node --check backend/crawler.js
+          for f in api/*.js api/_lib/*.js; do
+            node --check "$f"
+          done
+          API_COUNT=$(ls -1 api/*.js | wc -l | tr -d ' ')
+          echo "Root api/*.js count: $API_COUNT / 12"
+          if [ "$API_COUNT" -gt 12 ]; then
+            echo "Error: Exceeds Vercel Hobby 12 serverless function limit!"
+            exit 1
+          fi
+
+      - name: Run Test Suite
+        run: node --test tests/*.test.mjs
 
       - name: Build Frontend
         run: npm run build --workspace=frontend
