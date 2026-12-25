@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useCallback } from 'react';
+import React, { useMemo, useState, useEffect, useCallback } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 import { CAT_COLORS, CAT_ICONS, RSS_FEEDS, FEED_TYPES, PROVINCES } from './data.js';
 import { clusterArticles as buildStoryClusters } from './utils/clustering.js';
@@ -12,6 +12,7 @@ import {
   POLICY_STATUS_NE,
 } from './i18n/dictionaries.js';
 import {
+  ensurePureNepaliText,
   localizeCategory,
   localizeProvince,
   localizeSourceName,
@@ -55,34 +56,72 @@ function matchArticlesByPhrases(articles, phrases = [], maxItems = 2) {
     .slice(0, maxItems);
 }
 
-function StoryClusterCard({ cluster, idx }) {
+function StoryClusterCard({ cluster, idx, archiveHistory }) {
   const { effectiveLang, isNe, formatNumber, formatDate, localizeArticle } = useLanguage();
   const [expanded, setExpanded] = useState(false);
   const st = getStatusConfig(isNe)[cluster.status] || getStatusConfig(isNe).archived;
   const catColor = CAT_COLORS[cluster.category] || '#64748b';
   const catIcon = CAT_ICONS[cluster.category] || '📰';
 
+  // Merge cluster articles with true multi-day archive history (deduped by normalized headline, sorted oldest -> newest)
+  const timelineArticles = useMemo(() => {
+    const merged = [];
+    const seen = new Set();
+    const norm = (t) => String(t || '').toLowerCase().replace(/\s*[-–|]\s*[^-–|]{2,40}$/, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().slice(0, 80);
+    for (const a of [...(archiveHistory?.articles || []), ...(cluster.articles || [])]) {
+      if (!a || !a.title) continue;
+      const k = norm(a.title) || a.id;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      merged.push(a);
+    }
+    merged.sort((x, y) => (new Date(x.date || 0).getTime() || 0) - (new Date(y.date || 0).getTime() || 0));
+    return merged;
+  }, [cluster.articles, archiveHistory]);
+
+  const allSources = useMemo(
+    () => [...new Set(timelineArticles.map((a) => a.source).filter(Boolean))],
+    [timelineArticles]
+  );
+
+  const earliestMs = timelineArticles.length ? (new Date(timelineArticles[0].date || 0).getTime() || 0) : 0;
+  const latestMs = timelineArticles.length ? (new Date(timelineArticles[timelineArticles.length - 1].date || 0).getTime() || 0) : 0;
+  const spanDays = earliestMs > 0 && latestMs > earliestMs
+    ? Math.max(0, Math.round((latestMs - earliestMs) / 86_400_000))
+    : 0;
+  const hasMultiDay = spanDays >= 1;
+
   const locClusterHeadline = useMemo(() => {
     const leadLoc = cluster.lead ? localizeArticle(cluster.lead) : null;
     return leadLoc?.title || cluster.headline;
   }, [cluster.lead, cluster.headline, localizeArticle]);
 
-  const shownRaw = expanded ? cluster.articles : cluster.articles.slice(-3);
+  const shownRaw = expanded ? timelineArticles : timelineArticles.slice(-4);
   const shown = shownRaw.map((a) => localizeArticle(a));
-  const hidden = cluster.articles.length - shown.length;
+  const hidden = timelineArticles.length - shown.length;
 
-  const spanLabel = (() => {
-    const d = Math.round(cluster.ageDays);
-    if (d < 1) return isNe ? 'आज' : 'Today';
-    if (d === 1) return isNe ? '१ दिनको अवधि' : '1 day span';
-    return isNe ? `${formatNumber(d)}-दिने शृङ्खला` : `${d}-day story`;
-  })();
+  const dateRangeLabel = useMemo(() => {
+    if (!earliestMs || !latestMs) return isNe ? 'आज' : 'Today';
+    const dStart = formatDate(new Date(earliestMs), effectiveLang, { month: 'short', year: false });
+    const dEnd = formatDate(new Date(latestMs), effectiveLang, { month: 'short', year: false });
+    if (!hasMultiDay || dStart === dEnd) {
+      return `${dEnd} (${isNe ? 'आज' : 'same day'})`;
+    }
+    return isNe
+      ? `${dStart} → ${dEnd} · ${formatNumber(spanDays)}-दिने शृङ्खला`
+      : `${dStart} → ${dEnd} · ${spanDays}-day story`;
+  }, [earliestMs, latestMs, hasMultiDay, spanDays, formatDate, effectiveLang, isNe, formatNumber]);
 
-  const locSources = cluster.sources.map((s) => localizeSourceName(s, effectiveLang));
+  const locSources = allSources.map((s) => localizeSourceName(s, effectiveLang));
+  const displayKeywords = (cluster.topicKeywords || [])
+    .slice(0, 4)
+    .map((k) => (isNe ? ensurePureNepaliText(k) : k))
+    .filter(Boolean);
 
   const openStorySynthesis = () => {
-    if (!cluster.lead?.id) return;
-    window.location.hash = `#/story?id=${encodeURIComponent(cluster.lead.id)}&lang=${encodeURIComponent(effectiveLang)}`;
+    const anchor = timelineArticles[timelineArticles.length - 1] || cluster.lead;
+    if (!anchor?.id) return;
+    window.location.hash = `#/story?id=${encodeURIComponent(anchor.id)}&lang=${encodeURIComponent(effectiveLang)}`;
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
@@ -97,24 +136,44 @@ function StoryClusterCard({ cluster, idx }) {
               <span className="story-status-badge" style={{ background: st.bg, color: st.color, border: `1px solid ${st.border}` }}>
                 {st.label}
               </span>
+              {hasMultiDay && (
+                <span className="badge badge-green" style={{ fontSize: '0.62rem' }}>
+                  🗓️ {isNe ? `${formatNumber(spanDays)} दिनको इतिहास` : `${spanDays}d Archive Timeline`}
+                </span>
+              )}
               <span className="badge" style={{ background: `${catColor}18`, color: catColor, border: `1px solid ${catColor}30`, fontSize: '0.62rem' }}>
                 {catIcon} {localizeCategory(cluster.category, effectiveLang)}
               </span>
               <span style={{ fontSize: '0.65rem', color: 'var(--text-4)', fontWeight: 600 }}>
-                📡 {formatNumber(cluster.sources.length)} {isNe ? 'स्रोत' : `source${cluster.sources.length > 1 ? 's' : ''}`}
+                📡 {formatNumber(allSources.length)} {isNe ? 'स्रोत' : `source${allSources.length > 1 ? 's' : ''}`}
               </span>
               <span style={{ fontSize: '0.65rem', color: 'var(--text-4)', fontWeight: 600 }}>
-                📰 {formatNumber(cluster.articles.length)} {isNe ? 'लेख' : `article${cluster.articles.length > 1 ? 's' : ''}`}
+                📰 {formatNumber(timelineArticles.length)} {isNe ? 'लेख' : `article${timelineArticles.length > 1 ? 's' : ''}`}
               </span>
-              <span style={{ fontSize: '0.65rem', color: 'var(--text-4)', fontWeight: 600 }}>
-                🕐 {spanLabel}
+              <span style={{ fontSize: '0.65rem', color: 'var(--text-3)', fontWeight: 700 }}>
+                🕐 {dateRangeLabel}
               </span>
             </div>
+            {displayKeywords.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 6 }}>
+                <span style={{ fontSize: '0.6rem', color: 'var(--text-4)', fontWeight: 700 }}>
+                  {isNe ? 'विषय शब्द:' : 'Topic:'}
+                </span>
+                {displayKeywords.map((kw, ki) => (
+                  <span key={ki} style={{
+                    fontSize: '0.61rem', fontWeight: 700, padding: '1px 7px', borderRadius: 999,
+                    background: 'var(--bg-raised)', color: 'var(--text-2)', border: '1px solid var(--border)',
+                  }}>
+                    {kw}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-          {cluster.lead?.id && (
+          {(timelineArticles[timelineArticles.length - 1]?.id || cluster.lead?.id) && (
             <button type="button" className="story-expand-btn" onClick={openStorySynthesis} style={{ color: 'var(--royal-light)' }}>
               {isNe ? 'पूरा संक्षेप →' : 'Synthesis →'}
             </button>
@@ -122,7 +181,7 @@ function StoryClusterCard({ cluster, idx }) {
           <button type="button" className="story-expand-btn" onClick={() => setExpanded((e) => !e)}>
             {expanded
               ? (isNe ? '▲ संक्षेप' : '▲ Collapse')
-              : (isNe ? `▼ सबै ${formatNumber(cluster.articles.length)}` : `▼ Show all ${cluster.articles.length}`)}
+              : (isNe ? `▼ सबै ${formatNumber(timelineArticles.length)}` : `▼ Show all ${timelineArticles.length}`)}
           </button>
         </div>
       </div>
@@ -133,16 +192,16 @@ function StoryClusterCard({ cluster, idx }) {
           <div
             className="story-depth-fill"
             style={{
-              width: `${Math.min(100, cluster.articles.length * 16)}%`,
+              width: `${Math.min(100, timelineArticles.length * 14)}%`,
               background: `linear-gradient(90deg, ${catColor}80, ${catColor})`,
             }}
           />
         </div>
-        <div className="story-depth-count">{formatNumber(cluster.articles.length)}</div>
+        <div className="story-depth-count">{formatNumber(timelineArticles.length)}</div>
       </div>
 
       <div className="story-timeline">
-        {!expanded && cluster.articles.length > 3 && (
+        {!expanded && timelineArticles.length > 4 && (
           <div className="timeline-gap-indicator">
             <span>
               {isNe
@@ -155,9 +214,9 @@ function StoryClusterCard({ cluster, idx }) {
           </div>
         )}
         {shown.map((article, aIdx) => {
-          const isFirst = !expanded && cluster.articles.length > 3 ? false : aIdx === 0;
+          const isFirst = (expanded || timelineArticles.length <= 4) && aIdx === 0;
           const isLatest = aIdx === shown.length - 1;
-          const timeStr = formatDate(article.date, effectiveLang, { month: 'short', year: false, includeTime: true });
+          const timeStr = formatDate(article.date, effectiveLang, { month: 'short', year: true, includeTime: true });
 
           return (
             <div key={article.id || aIdx} className={`timeline-node ${isLatest ? 'present' : 'past'}`}>
@@ -175,7 +234,7 @@ function StoryClusterCard({ cluster, idx }) {
                       {isNe ? 'पछिल्लो' : 'Latest'}
                     </span>
                   )}
-                  {isFirst && cluster.articles.length > 1 && (
+                  {isFirst && timelineArticles.length > 1 && (
                     <span className="timeline-first-pill">{isNe ? 'पहिलो रिपोर्ट' : 'First report'}</span>
                   )}
                 </div>
@@ -215,12 +274,17 @@ function StoriesTab({ articles }) {
   const [sortBy, setSortBy] = useState('depth');
   const [search, setSearch] = useState('');
   const [onlyMulti, setOnlyMulti] = useState(true);
+  const [archiveTimelines, setArchiveTimelines] = useState({});
+  const [timelineStatus, setTimelineStatus] = useState('idle'); // idle | loading | ready
+  const [customTopic, setCustomTopic] = useState('');
+  const [customCluster, setCustomCluster] = useState(null);
+  const [customLoading, setCustomLoading] = useState(false);
 
   const clusters = useMemo(() => {
     const nepalPool = filterCat === 'international'
       ? articles
       : articles.filter((a) => !isInternationalArticle(a));
-    const raw = buildStoryClusters(nepalPool, { threshold: 0.34, maxItems: 500 });
+    const raw = buildStoryClusters(nepalPool, { threshold: 0.35, maxItems: 750 });
     return raw.map((c) => ({
       ...c,
       articles: [...c.articles].reverse(),
@@ -228,7 +292,69 @@ function StoriesTab({ articles }) {
     }));
   }, [articles, filterCat]);
 
-  const multiCount = useMemo(() => clusters.filter((c) => c.articles.length >= 2).length, [clusters]);
+  // Automatically backfill TRUE multi-day archive history for top Nepal story clusters
+  useEffect(() => {
+    const candidates = clusters
+      .filter((c) => (c.topicKeywords || []).length >= 2)
+      .slice(0, 14);
+    if (candidates.length === 0) return undefined;
+
+    const topics = candidates.map((c) => ({
+      id: c.id,
+      tokens: c.topicKeywords.slice(0, 3),
+    }));
+
+    let active = true;
+    setTimelineStatus('loading');
+    fetch('/api/search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'timelines', topics }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !data?.ok || !data?.byTopic) return;
+        setArchiveTimelines(data.byTopic);
+        setTimelineStatus('ready');
+      })
+      .catch(() => {
+        if (active) setTimelineStatus('idle');
+      });
+
+    return () => { active = false; };
+  }, [clusters]);
+
+  const handleTrackCustomTopic = async (e) => {
+    e?.preventDefault();
+    const q = customTopic.trim();
+    if (q.length < 3) return;
+    setCustomLoading(true);
+    try {
+      const r = await fetch(`/api/search?q=${encodeURIComponent(q)}&match=all&limit=25`);
+      const data = r.ok ? await r.json() : null;
+      const rows = (data?.results || []).filter((a) => a && !isInternationalArticle(a));
+      rows.sort((x, y) => (new Date(x.date || 0).getTime() || 0) - (new Date(y.date || 0).getTime() || 0));
+      setCustomCluster({
+        id: `custom-${q}`,
+        headline: isNe ? `"${q}" को पूरा समाचार विकासक्रम` : `Story Timeline: "${q}"`,
+        category: rows[0]?.category || 'politics',
+        status: rows.length > 0 ? 'developing' : 'archived',
+        articles: rows,
+        sources: [...new Set(rows.map((a) => a.source).filter(Boolean))],
+        lead: rows[rows.length - 1] || null,
+        topicKeywords: q.split(/\s+/).filter((w) => w.length >= 2).slice(0, 4),
+      });
+    } catch {
+      setCustomCluster(null);
+    } finally {
+      setCustomLoading(false);
+    }
+  };
+
+  const multiCount = useMemo(
+    () => clusters.filter((c) => c.articles.length >= 2 || (archiveTimelines[c.id]?.totalMatched || 0) >= 2).length,
+    [clusters, archiveTimelines]
+  );
 
   const allCats = useMemo(() => {
     const cats = new Set(clusters.map((c) => c.category));
@@ -237,7 +363,7 @@ function StoriesTab({ articles }) {
 
   const filtered = useMemo(() => {
     let list = onlyMulti && multiCount > 0
-      ? clusters.filter((c) => c.articles.length >= 2)
+      ? clusters.filter((c) => c.articles.length >= 2 || (archiveTimelines[c.id]?.totalMatched || 0) >= 2)
       : clusters;
     if (filterCat !== 'all') list = list.filter((c) => c.category === filterCat);
     if (filterStatus !== 'all') list = list.filter((c) => c.status === filterStatus);
@@ -248,21 +374,33 @@ function StoriesTab({ articles }) {
         return (
           c.headline.toLowerCase().includes(q) ||
           (leadLoc?.title || '').toLowerCase().includes(q) ||
+          (c.topicKeywords || []).some((k) => k.toLowerCase().includes(q)) ||
           c.sources.some((s) => s.toLowerCase().includes(q) || localizeSourceName(s, effectiveLang).toLowerCase().includes(q))
         );
       });
     }
-    if (sortBy === 'depth') list = [...list].sort((a, b) => b.articles.length - a.articles.length || b.latestDate - a.latestDate);
+    if (sortBy === 'depth') {
+      list = [...list].sort((a, b) => {
+        const da = Math.max(a.articles.length, archiveTimelines[a.id]?.totalMatched || 0);
+        const db = Math.max(b.articles.length, archiveTimelines[b.id]?.totalMatched || 0);
+        return db - da || b.latestDate - a.latestDate;
+      });
+    }
     if (sortBy === 'recency') list = [...list].sort((a, b) => b.latestDate - a.latestDate);
     return list;
-  }, [clusters, onlyMulti, multiCount, filterCat, filterStatus, sortBy, search, localizeArticle, effectiveLang]);
+  }, [clusters, archiveTimelines, onlyMulti, multiCount, filterCat, filterStatus, sortBy, search, localizeArticle, effectiveLang]);
+
+  const multiDayCount = useMemo(
+    () => Object.values(archiveTimelines).filter((t) => (t?.spanDays || 0) >= 1).length,
+    [archiveTimelines]
+  );
 
   const stats = useMemo(() => ({
     total: multiCount,
-    developing: clusters.filter((c) => c.articles.length >= 2 && c.status === 'developing').length,
-    maturing: clusters.filter((c) => c.articles.length >= 2 && c.status === 'maturing').length,
-    archived: clusters.filter((c) => c.articles.length >= 2 && c.status === 'archived').length,
-  }), [clusters, multiCount]);
+    multiDay: multiDayCount,
+    developing: clusters.filter((c) => (c.articles.length >= 2 || (archiveTimelines[c.id]?.totalMatched || 0) >= 2) && c.status === 'developing').length,
+    maturing: clusters.filter((c) => (c.articles.length >= 2 || (archiveTimelines[c.id]?.totalMatched || 0) >= 2) && c.status === 'maturing').length,
+  }), [clusters, archiveTimelines, multiCount, multiDayCount]);
 
   if (articles.length === 0) {
     return (
@@ -279,9 +417,9 @@ function StoriesTab({ articles }) {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(145px,1fr))', gap: 12, marginBottom: 16 }}>
         {[
           { label: isNe ? 'बहु-स्रोत कथा' : 'Verified Threads', val: stats.total, icon: '🧵', color: '#7c3aed' },
+          { label: isNe ? 'बहु-दिने इतिहास' : 'Multi-Day Timelines', val: stats.multiDay, icon: '🗓️', color: '#10b981' },
           { label: isNe ? 'विकसित हुँदै' : 'Developing', val: stats.developing, icon: '🔴', color: '#ef4444' },
           { label: isNe ? 'परिपक्व' : 'Maturing', val: stats.maturing, icon: '🟡', color: '#f59e0b' },
-          { label: isNe ? 'अभिलेखित' : 'Archived', val: stats.archived, icon: '⚫', color: '#64748b' },
         ].map((s, i) => (
           <div key={i} className="stat-card" style={{ borderTopColor: s.color }}>
             <div className="stat-icon">{s.icon}</div>
@@ -291,13 +429,44 @@ function StoriesTab({ articles }) {
         ))}
       </div>
 
+      {/* Full-Archive Custom Topic Timeline Search */}
+      <form onSubmit={handleTrackCustomTopic} className="card mb-4" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <input
+          value={customTopic}
+          onChange={(e) => setCustomTopic(e.target.value)}
+          placeholder={isNe ? 'कुनै पनि विषयको पूरा विकासक्रम खोज्नुहोस् (जस्तै: सिद्धबाबा सुरुङ, मेलम्ची)…' : 'Track any topic across the full archive (e.g. Siddhababa tunnel, Melamchi, Nijgadh)…'}
+          className="story-search-input"
+          style={{ flex: 1, minWidth: 220, paddingLeft: 12 }}
+        />
+        <button type="submit" className="btn btn-primary" disabled={customLoading} style={{ whiteSpace: 'nowrap' }}>
+          {customLoading ? (isNe ? 'खोज्दैछ…' : 'Searching…') : (isNe ? '🗓️ इतिहास खोज्नुहोस्' : '🗓️ Load Timeline')}
+        </button>
+        {customCluster && (
+          <button type="button" className="chip" onClick={() => { setCustomCluster(null); setCustomTopic(''); }}>
+            ✕ {isNe ? 'हटाउनुहोस्' : 'Clear'}
+          </button>
+        )}
+      </form>
+
+      {customCluster && (
+        <div style={{ marginBottom: 18 }}>
+          {customCluster.articles.length > 0 ? (
+            <StoryClusterCard cluster={customCluster} idx={0} archiveHistory={{ articles: customCluster.articles }} />
+          ) : (
+            <div className="card" style={{ textAlign: 'center', padding: 20, color: 'var(--text-4)' }}>
+              {isNe ? `"${customTopic}" बारे पूर्ण सङ्ग्रहमा मिल्दो लेख भेटिएन।` : `No exact archive matches found for "${customTopic}".`}
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="story-filter-bar">
         <div style={{ position: 'relative', flex: 1, minWidth: 160 }}>
           <span style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-4)', fontSize: '0.85rem' }}>🔍</span>
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder={isNe ? 'कथा शृङ्खला खोज्नुहोस्…' : 'Search story threads…'}
+            placeholder={isNe ? 'कथा शृङ्खला खोज्नुहोस्…' : 'Filter loaded threads…'}
             className="story-search-input"
           />
         </div>
@@ -334,8 +503,10 @@ function StoriesTab({ articles }) {
           <option value="status">{isNe ? 'क्रम: अवस्था' : 'Sort: Score'}</option>
         </select>
 
-        <span style={{ fontSize: '0.72rem', color: 'var(--text-4)', flexShrink: 0 }}>
-          {formatNumber(filtered.length)} {isNe ? 'शृङ्खला' : `thread${filtered.length !== 1 ? 's' : ''}`}
+        <span style={{ fontSize: '0.7rem', color: 'var(--text-4)', flexShrink: 0 }}>
+          {timelineStatus === 'loading'
+            ? (isNe ? '⏳ पुरानो इतिहास जोडिँदैछ…' : '⏳ Loading archive history…')
+            : `${formatNumber(filtered.length)} ${isNe ? 'शृङ्खला' : `thread${filtered.length !== 1 ? 's' : ''}`}`}
         </span>
       </div>
 
@@ -352,7 +523,12 @@ function StoriesTab({ articles }) {
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           {filtered.slice(0, 60).map((cluster, idx) => (
-            <StoryClusterCard key={cluster.id || idx} cluster={cluster} idx={idx} />
+            <StoryClusterCard
+              key={cluster.id || idx}
+              cluster={cluster}
+              idx={idx}
+              archiveHistory={archiveTimelines[cluster.id] || null}
+            />
           ))}
         </div>
       )}
@@ -457,6 +633,14 @@ export function AnalyticsPage({ articles = [], feedStatus = {}, archiveStats = n
   }, [articles, archiveStats, hasArchive, effectiveLang]);
 
   const trendData = useMemo(() => {
+    if (Array.isArray(archiveStats?.byDay) && archiveStats.byDay.length > 0) {
+      return archiveStats.byDay.slice(-7).map((row) => ({
+        name: row.day.slice(5),
+        displayName: row.day,
+        value: Number(row.count || 0),
+        fill: '#2563eb',
+      }));
+    }
     const counts = new Map();
     const today = new Date();
     for (let i = 6; i >= 0; i--) {
@@ -476,7 +660,7 @@ export function AnalyticsPage({ articles = [], feedStatus = {}, archiveStats = n
       value,
       fill: '#2563eb',
     }));
-  }, [articles]);
+  }, [articles, archiveStats]);
 
   const srcData = useMemo(() => {
     const m = {};
@@ -641,7 +825,11 @@ export function AnalyticsPage({ articles = [], feedStatus = {}, archiveStats = n
             <div className="card">
               <div className="card-head">
                 <span className="card-title">{isNe ? '📅 पछिल्ला ७ दिनको समाचार प्रवाह' : '📅 7-Day Coverage Volume'}</span>
-                <span className="card-sub">{isNe ? `पछिल्ला ${formatNumber(articles.length)} लेख` : `Latest ${articles.length.toLocaleString()} loaded`}</span>
+                <span className="card-sub">
+                  {Array.isArray(archiveStats?.byDay) && archiveStats.byDay.length > 0
+                    ? (isNe ? 'पूर्ण सङ्ग्रह' : 'Full archive')
+                    : (isNe ? `पछिल्ला ${formatNumber(articles.length)} लेख` : `Latest ${articles.length.toLocaleString()} loaded`)}
+                </span>
               </div>
               <ResponsiveContainer width="100%" height={240}>
                 <BarChart data={trendData} margin={{ left: -16 }}>

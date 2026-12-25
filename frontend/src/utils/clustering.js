@@ -75,6 +75,9 @@ export function clusterArticles(articles, { threshold = 0.32, maxItems = 400 } =
           indexed[i].article.category !== indexed[j].article.category) {
         continue;
       }
+      if (isDevanagari(indexed[i].article.title) !== isDevanagari(indexed[j].article.title)) {
+        continue;
+      }
       let sharedCount = 0;
       for (const tok of indexed[i].tokenSet) {
         if (indexed[j].tokenSet.has(tok)) sharedCount += 1;
@@ -131,8 +134,12 @@ export function clusterArticles(articles, { threshold = 0.32, maxItems = 400 } =
     const province = Object.entries(provCount).sort((a, b) => b[1] - a[1])[0]?.[0] || 'National';
     const latestMs = group[0].ms;
     const earliestMs = group[group.length - 1].ms;
+    const spanMs = latestMs > 0 && earliestMs > 0 ? Math.max(0, latestMs - earliestMs) : 0;
     const ageHours = latestMs > 0 ? Math.max(0, (now - latestMs) / 3_600_000) : 999;
     const status = ageHours < 12 ? 'developing' : ageHours < 48 ? 'maturing' : 'archived';
+    const topicKeywords = topTokens.length > 0
+      ? topTokens.slice(0, 4)
+      : [...group[0].tokenSet].slice(0, 4);
 
     const recencyBonus = ageHours < 3 ? 4 : ageHours < 12 ? 3 : ageHours < 24 ? 2 : ageHours < 72 ? 1 : 0;
     const urgencyBonus = URGENT_RE.test(headline) ? 2 : 0;
@@ -153,7 +160,8 @@ export function clusterArticles(articles, { threshold = 0.32, maxItems = 400 } =
       earliestMs,
       latestDate: new Date(latestMs || now),
       earliestDate: new Date(earliestMs || now),
-      ageDays: ageHours / 24,
+      topicKeywords,
+      ageDays: spanMs / 86_400_000,
       ageHours,
       status,
       score,

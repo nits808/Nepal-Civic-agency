@@ -3,7 +3,9 @@
 // Single source of truth for FrontPage, Studio, and Feed cards
 // ═══════════════════════════════════════════════════════════════
 
-export const INTL_WIRE_RE = /\b(reuters|associated press|ap news|al jazeera|bbc|cnn|tass|abc news|guardian|new york times|washington post|deutsche welle|\bdw\b|france 24|dailymaverick|daily maverick|greaterkashmir|greater kashmir|morungexpress|morung express|highlandpost|highland post|xinhua|bloomberg|afp)\b/i;
+export const INTL_WIRE_RE = /\b(reuters|associated press|ap news|al jazeera|bbc|cnn|tass|abc news|guardian|new york times|washington post|deutsche welle|\bdw\b|france 24|dailymaverick|daily maverick|greaterkashmir|greater kashmir|morungexpress|morung express|highlandpost|highland post|xinhua|bloomberg|afp|rte\.ie|npr|cnbc|politico|sky news)\b/i;
+
+export const FOREIGN_TOPIC_RE = /\b(democratic senators|republican senators|u\.s\. senate|us senate|white house|pentagon|red cross|trump|biden|ukraine|gaza|houthi|macron|iranian president|england cricket|gavaskar)\b/i;
 
 export const NEPAL_MENTION_RE = /\b(nepal|nepali|nepalese|kathmandu|pokhara|lalitpur|bhaktapur|biratnagar|birgunj|butwal|dharan|bharatpur|hetauda|nepalgunj|dhangadhi|janakpur|koshi|madhesh|bagmati|gandaki|lumbini|karnali|sudurpashchim|everest|sagarmatha|melamchi|ciaa|nrb|nepse|oli|deuba|prachanda|balen)\b|नेपाल|काठमाडौँ|पोखरा|ललितपुर|भक्तपुर|कोशी|मधेश|बागमती|गण्डकी|लुम्बिनी|कर्णाली|सुदूरपश्चिम/i;
 
@@ -13,7 +15,8 @@ export function isInternationalArticle(a) {
   if (NEPAL_MENTION_RE.test(hay)) return false;
   if (a.category === 'international' || a.province === 'International' || a.district === 'International') return true;
   if (a.feedType === 'intl' || a.feed_type === 'intl') return true;
-  if (INTL_WIRE_RE.test(a.source || '')) return true;
+  if (INTL_WIRE_RE.test(a.source || '') || INTL_WIRE_RE.test(a.title || '')) return true;
+  if (FOREIGN_TOPIC_RE.test(hay)) return true;
   return false;
 }
 

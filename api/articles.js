@@ -10,10 +10,15 @@ async function getArchiveStats(db) {
     return archiveStatsCache.data;
   }
   try {
-    const [totalRes, catRes, provRes] = await Promise.all([
+    const sevenDaysAgo = new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10);
+    const [totalRes, catRes, provRes, dayRes] = await Promise.all([
       db.execute('SELECT COUNT(*) AS total FROM articles'),
       db.execute('SELECT category, COUNT(*) AS count FROM articles GROUP BY category'),
       db.execute('SELECT province, COUNT(*) AS count FROM articles GROUP BY province'),
+      db.execute({
+        sql: 'SELECT substr(date, 1, 10) AS day, COUNT(*) AS count FROM articles WHERE date >= ? GROUP BY day ORDER BY day ASC',
+        args: [sevenDaysAgo],
+      }),
     ]);
     const total = Number(totalRes?.rows?.[0]?.total || 0);
     const byCategory = {};
@@ -24,7 +29,10 @@ async function getArchiveStats(db) {
     for (const r of (provRes?.rows || [])) {
       if (r.province) byProvince[String(r.province)] = Number(r.count || 0);
     }
-    const data = { total, byCategory, byProvince };
+    const byDay = (dayRes?.rows || [])
+      .filter((r) => r.day && /^\d{4}-\d{2}-\d{2}$/.test(String(r.day)))
+      .map((r) => ({ day: String(r.day), count: Number(r.count || 0) }));
+    const data = { total, byCategory, byProvince, byDay };
     if (url && total > 0) {
       archiveStatsCache = { ts: Date.now(), url, data };
     }

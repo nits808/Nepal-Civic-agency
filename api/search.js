@@ -1,5 +1,5 @@
 import { getTursoClient } from './_lib/turso.js';
-import { fetchProjectCoverageFromDb } from './_lib/projectMatcher.js';
+import { fetchProjectCoverageFromDb, fetchStoryTimelinesFromDb } from './_lib/projectMatcher.js';
 
 const PROJECT_COVERAGE_TTL_MS = 10 * 60 * 1000;
 const coverageCache = new Map();
@@ -41,13 +41,38 @@ export function createSearchHandler({ getDb = () => getTursoClient() } = {}) {
       return res.status(204).end();
     }
 
-    // Batch project coverage lookup over the full Turso archive
+    // Batch project coverage OR multi-day story timeline lookup over the full Turso archive
     if (req.method === 'POST') {
       const parsed = parseBody(req);
       if (!parsed.ok) {
         return res.status(400).json({ ok: false, error: parsed.error });
       }
-      const { mode, projects } = parsed.data;
+      const { mode, projects, topics } = parsed.data;
+      if (mode === 'timelines') {
+        if (!Array.isArray(topics) || topics.length === 0) {
+          return res.status(400).json({ ok: false, error: 'Expected { mode: "timelines", topics: [...] }' });
+        }
+        const url = process.env.TURSO_DATABASE_URL?.trim() || 'no-db';
+        const key = `tl::${url}::${topics.map((t) => `${t?.id}:${(t?.tokens || []).join(',')}`).sort().join('|')}`;
+        const cached = coverageCache.get(key);
+        if (cached && Date.now() - cached.ts < PROJECT_COVERAGE_TTL_MS) {
+          res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600');
+          return res.status(200).json({ ...cached.payload, cached: true });
+        }
+        try {
+          const db = getDb();
+          if (!db) return res.status(503).json({ ok: false, error: 'Database unavailable' });
+          const result = await fetchStoryTimelinesFromDb(db, topics);
+          const payload = { ok: true, ...result, timestamp: new Date().toISOString() };
+          if (coverageCache.size > 40) coverageCache.clear();
+          coverageCache.set(key, { ts: Date.now(), payload });
+          res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600');
+          return res.status(200).json(payload);
+        } catch (err) {
+          console.error('Story timelines search error:', err);
+          return res.status(500).json({ ok: false, error: 'Story timeline lookup failed' });
+        }
+      }
       if (mode !== 'projects' || !Array.isArray(projects) || projects.length === 0) {
         return res.status(400).json({
           ok: false,

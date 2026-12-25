@@ -171,4 +171,30 @@ describe('Project Matcher & Search Archive Suite', () => {
     assert.equal(getRes.body.match, 'and');
     assert.ok(lastSql.includes(' AND '));
   });
+
+  it('POST /api/search { mode: "timelines" } returns chronological multi-day archive timelines', async () => {
+    const mockDb = {
+      async execute() {
+        return {
+          rows: [
+            { id: 't2', title: 'Siddhababa tunnel trial pushed to March', description: 'Latest update', source: 'Ratopati', link: 'https://example.com/2', date: '2026-12-22T00:00:00Z', category: 'infrastructure', province: 'Lumbini' },
+            { id: 't1', title: 'Siddhababa tunnel reaches 70 percent progress', description: 'Earlier update', source: 'TKP', link: 'https://example.com/1', date: '2026-12-10T00:00:00Z', category: 'infrastructure', province: 'Lumbini' },
+            { id: 't3', title: 'Unrelated road article', description: 'Noise', source: 'TKP', link: 'https://example.com/3', date: '2026-12-15T00:00:00Z', category: 'infrastructure', province: 'Lumbini' },
+          ],
+        };
+      },
+    };
+    const handler = createSearchHandler({ getDb: () => mockDb });
+    const res = makeMockRes();
+    await handler({
+      method: 'POST',
+      body: { mode: 'timelines', topics: [{ id: 'cl-siddha', tokens: ['Siddhababa', 'tunnel'] }] },
+    }, res);
+    assert.equal(res.statusCode, 200);
+    const tl = res.body.byTopic['cl-siddha'];
+    assert.equal(tl.totalMatched, 2, 'unrelated headline must be rejected');
+    assert.equal(tl.articles[0].id, 't1', 'oldest report must appear first');
+    assert.equal(tl.articles[1].id, 't2', 'latest report must appear last');
+    assert.equal(tl.spanDays, 12);
+  });
 });

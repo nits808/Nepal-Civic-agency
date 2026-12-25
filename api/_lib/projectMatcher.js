@@ -349,3 +349,107 @@ export async function fetchProjectCoverageFromDb(db, rawProjects) {
     candidateCount: candidates.length,
   };
 }
+
+/**
+ * Fetches TRUE multi-day story development timelines from the full Turso archive.
+ * Each topic supplies 2-3 distinctive keywords matched with AND inside titles
+ * so every returned article genuinely belongs to that exact developing story.
+ */
+export async function fetchStoryTimelinesFromDb(db, rawTopics) {
+  if (!Array.isArray(rawTopics) || rawTopics.length === 0) {
+    return { byTopic: {} };
+  }
+
+  const topics = rawTopics
+    .filter((t) => t && (typeof t.id === 'string' || typeof t.id === 'number') && Array.isArray(t.tokens))
+    .map((t) => ({
+      id: String(t.id).trim().slice(0, 80),
+      tokens: [...new Set(
+        t.tokens
+          .filter((w) => typeof w === 'string')
+          .map((w) => w.trim())
+          .filter((w) => w.length >= 3)
+      )].slice(0, 3),
+    }))
+    .filter((t) => t.id && t.tokens.length >= 2)
+    .slice(0, 15);
+
+  if (topics.length === 0) return { byTopic: {} };
+
+  const queryTopic = async (topic) => {
+    const andClauses = topic.tokens.map(() => 'a.title LIKE ?').join(' AND ');
+    const args = topic.tokens.map((tok) => `%${tok}%`);
+    args.push(30);
+
+    const joinSql = `SELECT a.id, a.title, a.description, a.source, a.link, a.date, a.category, a.province, a.district, a.og_image,
+      t.title_ne AS _t_title_ne, t.description_ne AS _t_description_ne, t.source_hash AS _t_source_hash
+      FROM articles a
+      LEFT JOIN article_translations t ON a.id = t.article_id
+      WHERE (a.province IS NULL OR a.province != 'International')
+        AND (${andClauses})
+      ORDER BY a.date DESC
+      LIMIT ?`;
+    const plainSql = `SELECT a.id, a.title, a.description, a.source, a.link, a.date, a.category, a.province, a.district, a.og_image
+      FROM articles a
+      WHERE (a.province IS NULL OR a.province != 'International')
+        AND (${andClauses})
+      ORDER BY a.date DESC
+      LIMIT ?`;
+
+    let res;
+    try {
+      res = await db.execute({ sql: joinSql, args });
+    } catch (err) {
+      if (!isMissingTranslationsError(err)) throw err;
+      res = await db.execute({ sql: plainSql, args });
+    }
+
+    const now = Date.now();
+    const boundaryRes = topic.tokens.map((tok) => makeBoundaryRegex(tok));
+    const seenKeys = new Set();
+    const matched = [];
+
+    for (const row of (res?.rows || [])) {
+      const mapped = mapArticleRow(row, now);
+      if (mapped.province === 'International') continue;
+      if (!boundaryRes.every((re) => re.test(mapped.title))) continue;
+      const dedupKey = normalizeHeadlineKey(mapped.title) || mapped.id;
+      if (seenKeys.has(dedupKey)) continue;
+      seenKeys.add(dedupKey);
+      matched.push({
+        id: mapped.id,
+        title: mapped.title,
+        title_ne: mapped.title_ne || null,
+        description: mapped.description,
+        description_ne: mapped.description_ne || null,
+        source: mapped.source,
+        link: mapped.link,
+        date: mapped.date,
+        category: mapped.category,
+        province: mapped.province,
+        district: mapped.district,
+        timeAgo: mapped.timeAgo,
+      });
+      if (matched.length >= 12) break;
+    }
+
+    // Sort chronologically oldest -> newest for true development timeline
+    matched.sort((x, y) => (new Date(x.date || 0).getTime() || 0) - (new Date(y.date || 0).getTime() || 0));
+    const earliestDate = matched[0]?.date || null;
+    const latestDate = matched[matched.length - 1]?.date || null;
+    const spanMs = earliestDate && latestDate
+      ? Math.max(0, new Date(latestDate).getTime() - new Date(earliestDate).getTime())
+      : 0;
+    return [topic.id, {
+      articles: matched,
+      earliestDate,
+      latestDate,
+      spanDays: Math.round(spanMs / 86_400_000),
+      totalMatched: matched.length,
+    }];
+  };
+
+  const entries = await Promise.all(topics.map(queryTopic));
+  return { byTopic: Object.fromEntries(entries) };
+}
+
